@@ -82,7 +82,7 @@ const seedData = {...importedSeedData,source:{...(importedSeedData.source||fallb
 const analyticsSource = window.BAKIM_ANALYTICS_DATA || {};
 
 if(PRODUCTION_MODE){DEFAULT_APPROVERS.length=0;DEFAULT_MATERIALS.length=0;DEFAULT_ASSET_CATEGORIES.length=0;SCADA_DEFAULT_DEPARTMENTS.length=0}
-function emptyProductionState(){return{source:{name:'Supabase',rowCount:0},technicians:[],approvers:[],assets:[],orders:[],materials:[],activities:[],budgetPlans:[],purchaseRecords:[],costImports:[],followUps:[],monthlyCapacity:{},factoryCalendar:{},maintenanceCards:[],assetContracts:[],assetCategories:[],assetDepartments:typeof DEFAULT_ASSET_DEPARTMENTS==='undefined'?[]:[...DEFAULT_ASSET_DEPARTMENTS],failureOptionAdditions:{},failureOptionRemovals:{},deletedAssetCodes:[],scadaMachines:[],scadaLayouts:{},scadaDepartments:[...SCADA_DEFAULT_DEPARTMENTS],assetStatusResetVersion:ASSET_STATUS_RESET_VERSION,orderResetVersion:ORDER_RESET_VERSION,maintenanceResetVersion:MAINTENANCE_RESET_VERSION,assetPtFilterVersion:ASSET_PT_FILTER_VERSION}}
+function emptyProductionState(){return{source:{name:'Supabase',rowCount:0},technicians:[],approvers:[],assets:[],orders:[],materials:[],activities:[],budgetPlans:[],purchaseRecords:[],costImports:[],followUps:[],leaveRequests:[],monthlyCapacity:{},factoryCalendar:{},maintenanceCards:[],assetContracts:[],assetCategories:[],assetDepartments:typeof DEFAULT_ASSET_DEPARTMENTS==='undefined'?[]:[...DEFAULT_ASSET_DEPARTMENTS],failureOptionAdditions:{},failureOptionRemovals:{},deletedAssetCodes:[],scadaMachines:[],scadaLayouts:{},scadaDepartments:[...SCADA_DEFAULT_DEPARTMENTS],assetStatusResetVersion:ASSET_STATUS_RESET_VERSION,orderResetVersion:ORDER_RESET_VERSION,maintenanceResetVersion:MAINTENANCE_RESET_VERSION,assetPtFilterVersion:ASSET_PT_FILTER_VERSION}}
 
 let orderResetAppliedAtLoad = false;
 let state = loadState();
@@ -411,6 +411,7 @@ function loadState(){
       saved.purchaseRecords ||= [];
       saved.costImports ||= [];
       saved.followUps ||= [];
+      saved.leaveRequests ||= [];
       saved.budgetPlans.forEach(plan=>{if(['Malzeme','Dış Hizmet','Diğer'].includes(plan.category))plan.category=COMBINED_PURCHASE_BUDGET});
       saved.monthlyCapacity ||= {};
       saved.factoryCalendar ||= {};
@@ -445,6 +446,7 @@ function loadState(){
   fresh.purchaseRecords = [];
   fresh.costImports = [];
   fresh.followUps = [];
+  fresh.leaveRequests = [];
   fresh.maintenanceCards = [];
   fresh.maintenanceResetVersion = MAINTENANCE_RESET_VERSION;
   fresh.assetContracts = [];
@@ -490,6 +492,54 @@ function saveState(){
 function addActivity(text){
   state.activities.unshift({text,date:new Date().toISOString()});
   state.activities = state.activities.slice(0,40);
+}
+function leaveDate(value){const raw=String(value||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(raw)?new Date(`${raw}T12:00:00`):null}
+function completedServiceYears(technician,at=new Date()){
+  const start=leaveDate(technician?.employmentStartDate);if(!start)return 0;const point=at instanceof Date?at:new Date(at);if(Number.isNaN(point.getTime()))return 0;
+  let years=point.getFullYear()-start.getFullYear();const anniversary=new Date(point.getFullYear(),start.getMonth(),start.getDate(),12);if(point<anniversary)years--;return Math.max(0,years)
+}
+function annualLeaveEntitlement(technician,at=new Date()){return completedServiceYears(technician,at)>=5?20:14}
+function leaveRenewalDate(technician,at=new Date()){
+  const start=leaveDate(technician?.employmentStartDate);if(!start)return'';const point=at instanceof Date?at:new Date(at),year=point.getFullYear(),thisYear=new Date(year,start.getMonth(),start.getDate(),12),target=thisYear>point?thisYear:new Date(year+1,start.getMonth(),start.getDate(),12);return localDateKey(target)
+}
+function businessDaysBetween(startValue,endValue){
+  const start=leaveDate(startValue),end=leaveDate(endValue);if(!start||!end||end<start)return 0;let count=0,cursor=new Date(start);while(cursor<=end){const day=cursor.getDay();if(day!==0&&day!==6)count++;cursor.setDate(cursor.getDate()+1)}return count
+}
+function applyAnnualLeaveRenewals(at=new Date()){
+  let changed=false;(state.technicians||[]).forEach(technician=>{if(!technician.employmentStartDate)return;const serviceYears=completedServiceYears(technician,at);if(technician.leaveAccrualServiceYears===undefined||technician.leaveAccrualServiceYears===null){technician.leaveAccrualServiceYears=serviceYears;technician.leaveRenewalDate=leaveRenewalDate(technician,at);technician.annualLeaveEntitlement=annualLeaveEntitlement(technician,at);changed=true;return}const last=Math.max(0,Number(technician.leaveAccrualServiceYears||0));if(serviceYears>last){for(let year=last+1;year<=serviceYears;year++)technician.leaveBalanceDays=Number(technician.leaveBalanceDays||0)+(year>=5?20:14);technician.leaveAccrualServiceYears=serviceYears;changed=true}const renewal=leaveRenewalDate(technician,at),entitlement=annualLeaveEntitlement(technician,at);if(technician.leaveRenewalDate!==renewal||Number(technician.annualLeaveEntitlement)!==entitlement){technician.leaveRenewalDate=renewal;technician.annualLeaveEntitlement=entitlement;changed=true}});return changed
+}
+function leaveStatusLabel(status){return status==='approved'?'Onaylandı':status==='rejected'?'Reddedildi':'Onay Bekliyor'}
+function leaveStatusClass(status){return status==='approved'?'approved':status==='rejected'?'rejected':'pending'}
+function leaveUsesAnnualBalance(type){return String(type||'')==='Yıllık İzin'}
+function nextLeaveRequestId(){return`İZN-${new Date().getFullYear()}-${Date.now().toString(36).toLocaleUpperCase('tr-TR')}-${Math.random().toString(36).slice(2,6).toLocaleUpperCase('tr-TR')}`}
+function leaveRequestCard(request,manager=false){
+  const technician=techById(request.technicianId),annual=leaveUsesAnnualBalance(request.leaveType);return`<article class="leave-request-card"><div><span class="leave-status ${leaveStatusClass(request.status)}">${escapeHtml(leaveStatusLabel(request.status))}</span><strong>${escapeHtml(manager?technician.name:request.leaveType)}</strong><small>${escapeHtml(request.startDate)} – ${escapeHtml(request.endDate)} · ${request.businessDays} iş günü${manager?` · ${escapeHtml(request.leaveType)}`:''}</small>${request.note?`<p>${escapeHtml(request.note)}</p>`:''}${request.reviewNote?`<em>${escapeHtml(request.reviewNote)}</em>`:''}</div>${manager&&request.status==='pending'?`<div class="leave-request-actions"><button type="button" class="secondary-btn" data-leave-reject="${escapeHtml(request.id)}">Reddet</button><button type="button" class="primary-btn" data-leave-approve="${escapeHtml(request.id)}">Onayla${annual?' ve Bakiyeden Düş':''}</button></div>`:''}</article>`
+}
+function renderLeavePanels(){
+  state.leaveRequests=Array.isArray(state.leaveRequests)?state.leaveRequests:[];const operatorPanel=$('#operatorLeavePanel'),managerPanel=$('.manager-leave-panel'),actingId=operatorActionTechnicianId(),operator=techById(actingId),operatorVisible=accessRole==='operator'&&!!actingId;
+  operatorPanel?.classList.toggle('hidden',!operatorVisible);if(operatorVisible){const own=state.leaveRequests.filter(item=>String(item.technicianId)===String(actingId)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));$('#operatorLeaveSummary').innerHTML=`<article><small>İşe Giriş</small><strong>${operator.employmentStartDate?escapeHtml(formatDate(operator.employmentStartDate)):'Girilmedi'}</strong></article><article><small>Yıllık Hak</small><strong>${annualLeaveEntitlement(operator)} iş günü</strong></article><article><small>Kalan Bakiye</small><strong class="${Number(operator.leaveBalanceDays||0)<0?'negative':''}">${formatNumber(Number(operator.leaveBalanceDays||0))} gün</strong></article><article><small>Yenileme Tarihi</small><strong>${operator.leaveRenewalDate?escapeHtml(formatDate(operator.leaveRenewalDate)):'Girilmedi'}</strong></article>`;$('#operatorLeaveList').innerHTML=own.length?own.slice(0,12).map(item=>leaveRequestCard(item)).join(''):'<p class="leave-empty">Henüz izin talebiniz bulunmuyor.</p>'}
+  const managerVisible=accessRole==='manager'&&!!currentManager();managerPanel?.classList.toggle('hidden',!managerVisible);if(managerVisible){const requests=[...state.leaveRequests].sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1)||String(b.createdAt).localeCompare(String(a.createdAt))),pending=requests.filter(item=>item.status==='pending').length,approved=requests.filter(item=>item.status==='approved').length,rejected=requests.filter(item=>item.status==='rejected').length;$('#managerLeaveSummary').innerHTML=`<article><small>Onay Bekleyen</small><strong>${pending}</strong></article><article><small>Onaylanan</small><strong>${approved}</strong></article><article><small>Reddedilen</small><strong>${rejected}</strong></article><article><small>Toplam Talep</small><strong>${requests.length}</strong></article>`;$('#managerLeaveList').innerHTML=requests.length?requests.slice(0,30).map(item=>leaveRequestCard(item,true)).join(''):'<p class="leave-empty">Henüz izin talebi bulunmuyor.</p>'}
+}
+function syncLeaveRequestForm(){
+  const form=$('#leaveRequestForm'),start=form.elements.startDate.value,end=form.elements.endDate.value,days=businessDaysBetween(start,end),technician=techById(form.elements.technicianId.value||operatorActionTechnicianId());form.elements.businessDays.value=days||'';const balance=Number(technician.leaveBalanceDays||0),after=balance-(leaveUsesAnnualBalance(form.elements.leaveType.value)?days:0);$('#leaveBalancePreview').innerHTML=technician.id?`<span>Mevcut bakiye: <b>${formatNumber(balance)} gün</b></span><span>Onay sonrası: <b class="${after<0?'negative':''}">${formatNumber(after)} gün</b></span>`:''
+}
+function openLeaveRequestModal(mode='operator'){
+  const managerMode=mode==='manager';if(managerMode&&!currentManager())return;const technicianId=managerMode?'':operatorActionTechnicianId();if(!managerMode&&!technicianId){toast('Operatör kaydı bulunamadı.');return}const form=$('#leaveRequestForm'),people=managerMode?activeTechnicians():operatorLoginUsers();form.reset();form.elements.entryMode.value=mode;form.elements.technicianId.innerHTML='<option value="">Personel seçin</option>'+people.map(person=>`<option value="${person.id}">${escapeHtml(person.name)} · ${escapeHtml(person.role)}</option>`).join('');form.elements.technicianId.value=technicianId;form.elements.technicianId.required=managerMode;$('#leaveRequestTechnicianField').classList.toggle('hidden',!managerMode);$('#leaveRequestModalTitle').textContent=managerMode?'Personel İçin İzin Gir':'İzin Talebi Oluştur';$('#leaveRequestError').classList.add('hidden');syncLeaveRequestForm();$('#leaveRequestModal').classList.remove('hidden');setTimeout(()=>(managerMode?form.elements.technicianId:form.elements.startDate).focus(),50)
+}
+function closeLeaveRequestModal(){$('#leaveRequestModal').classList.add('hidden')}
+function renderLeaveHistory(){
+  const modal=$('#leaveHistoryModal'),managerMode=modal.dataset.mode==='manager',personFilter=$('#leaveHistoryPersonFilter').value,year=$('#leaveHistoryYearFilter').value,status=$('#leaveHistoryStatusFilter').value,ownId=operatorActionTechnicianId();let rows=[...(state.leaveRequests||[])].filter(item=>managerMode?(!personFilter||String(item.technicianId)===personFilter):String(item.technicianId)===String(ownId));if(year)rows=rows.filter(item=>String(item.startDate||item.createdAt||'').slice(0,4)===year);if(status)rows=rows.filter(item=>item.status===status);rows.sort((a,b)=>String(b.startDate||b.createdAt).localeCompare(String(a.startDate||a.createdAt)));const approvedDays=rows.filter(item=>item.status==='approved').reduce((sum,item)=>sum+Number(item.businessDays||0),0),pending=rows.filter(item=>item.status==='pending').length;$('#leaveHistorySummary').innerHTML=`<article><small>Kayıt</small><strong>${rows.length}</strong></article><article><small>Onaylanan Gün</small><strong>${approvedDays}</strong></article><article><small>Onay Bekleyen</small><strong>${pending}</strong></article>`;$('#leaveHistoryList').innerHTML=rows.length?rows.map(item=>{const technician=techById(item.technicianId);return`<article class="leave-history-row"><div><span class="leave-status ${leaveStatusClass(item.status)}">${escapeHtml(leaveStatusLabel(item.status))}</span><strong>${escapeHtml(managerMode?technician.name:item.leaveType)}</strong><small>${escapeHtml(formatDate(item.startDate))} – ${escapeHtml(formatDate(item.endDate))}</small></div><div><b>${Number(item.businessDays||0)} iş günü</b>${managerMode?`<span>${escapeHtml(item.leaveType)}</span>`:''}<small>Talep: ${escapeHtml(formatDateTime(item.createdAt))}</small>${item.reviewedAt?`<small>Karar: ${escapeHtml(formatDateTime(item.reviewedAt))} · ${escapeHtml(item.reviewedByName||'Yönetici')}</small>`:''}</div>${item.note?`<p>${escapeHtml(item.note)}</p>`:''}</article>`}).join(''):'<p class="leave-empty">Seçilen filtrelere uygun izin kaydı bulunmuyor.</p>'
+}
+function openLeaveHistory(mode='operator'){
+  const managerMode=mode==='manager';if(managerMode&&!currentManager())return;if(!managerMode&&!operatorActionTechnicianId())return;const modal=$('#leaveHistoryModal'),person=$('#leaveHistoryPersonFilter'),year=$('#leaveHistoryYearFilter'),years=[...new Set((state.leaveRequests||[]).map(item=>String(item.startDate||item.createdAt||'').slice(0,4)).filter(Boolean))].sort((a,b)=>b.localeCompare(a));modal.dataset.mode=mode;$('#leaveHistoryPersonField').classList.toggle('hidden',!managerMode);person.innerHTML='<option value="">Tüm personel</option>'+state.technicians.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'tr')).map(item=>`<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');year.innerHTML='<option value="">Tüm yıllar</option>'+years.map(value=>`<option value="${value}">${value}</option>`).join('');person.value='';year.value='';$('#leaveHistoryStatusFilter').value='';$('#leaveHistorySubtitle').textContent=managerMode?'Tüm personelin geçmişe dönük izinlerini filtreleyin.':'Geçmişe dönük izin taleplerinizi ve sonuçlarınızı inceleyin.';renderLeaveHistory();modal.classList.remove('hidden')
+}
+function closeLeaveHistory(){$('#leaveHistoryModal').classList.add('hidden')}
+async function saveLeaveRequest(event){
+  event.preventDefault();const form=event.currentTarget,data=new FormData(form),managerMode=data.get('entryMode')==='manager',technicianId=String(data.get('technicianId')||operatorActionTechnicianId()||''),startDate=String(data.get('startDate')||''),endDate=String(data.get('endDate')||''),days=businessDaysBetween(startDate,endDate),error=$('#leaveRequestError');error.classList.add('hidden');if(!technicianId||!state.technicians.some(item=>String(item.id)===technicianId)){error.textContent='Personel seçin.';error.classList.remove('hidden');return}if(!days){error.textContent='En az bir iş günü içeren geçerli bir tarih aralığı seçin.';error.classList.remove('hidden');return}const now=new Date().toISOString(),actor=managerMode?currentManager():techById(technicianId),record={id:nextLeaveRequestId(),technicianId,leaveType:String(data.get('leaveType')||'Yıllık İzin'),startDate,endDate,businessDays:days,note:String(data.get('note')||'').trim(),status:'pending',createdAt:now,createdById:actor?.id||technicianId,createdByName:actor?.name||'Kullanıcı',createdByRole:managerMode?'Yönetici':'Operatör'};
+  const button=form.querySelector('[type="submit"]');button.disabled=true;try{if(PRODUCTION_MODE&&!managerMode){await window.PolatBakimCloud.pushOperatorLeaveRequest(record);state.leaveRequests.push(record);renderAll()}else{state.leaveRequests.push(record);addActivity(`${techById(technicianId).name} için ${record.businessDays} iş günlük izin talebi oluşturuldu.`);saveState()}closeLeaveRequestModal();toast('İzin talebi onaya gönderildi.')}catch(err){error.textContent='Talep kaydedilemedi: '+err.message;error.classList.remove('hidden')}finally{button.disabled=false}
+}
+function reviewLeaveRequest(id,status){
+  const request=state.leaveRequests.find(item=>item.id===id);if(!request||request.status!=='pending'||!currentManager())return;if(!confirm(status==='approved'?`${techById(request.technicianId).name} için izin talebi onaylansın mı?`:'Bu izin talebi reddedilsin mi?'))return;request.status=status;request.reviewedAt=new Date().toISOString();request.reviewedById=currentManager().id;request.reviewedByName=currentManager().name;if(status==='approved'&&leaveUsesAnnualBalance(request.leaveType)){const technician=techById(request.technicianId);technician.leaveBalanceDays=Number(technician.leaveBalanceDays||0)-Number(request.businessDays||0)}addActivity(`${techById(request.technicianId).name} izin talebi ${status==='approved'?'onaylandı':'reddedildi'}.`);saveState();toast(status==='approved'?'İzin talebi onaylandı.':'İzin talebi reddedildi.')
 }
 function eventActor(){
   const manager=approverById(currentApproverId);if(manager)return{id:manager.id,name:manager.name,role:'Yönetici'};
@@ -795,9 +845,10 @@ function renderScada(){
 function renderAll(){
   if(accessRole==='manager'&&currentApproverId&&!accessManagers().some(user=>user.id===currentApproverId)){void lockAccess();return}
   if(accessRole==='operator'&&operatorTechId&&!operatorLoginUsers().some(user=>user.id===operatorTechId)){void lockAccess();return}
+  const leaveRenewed=applyAnnualLeaveRenewals();if(leaveRenewed&&PRODUCTION_MODE&&accessRole==='manager')window.PolatBakimCloud?.queueState(state);
   syncFollowUpOrderNotificationNumbers(state);
   syncDeletePermissionClasses();
-  renderDashboard(); renderAsakai(); renderScada(); renderRequests(); renderOrders(); renderOperator(); renderManager(); renderPlanned(); renderAssets(); renderMaintenanceCards(); renderStock();renderBudget(); renderTechnicians(); renderAccessManagement(); renderFailureOptionCatalog(); renderReports(); renderAnalytics(); populateSelects(); enhanceSearchableAssetSelects(); updateCounts();renderNotifications();checkNewOperatorAssignments();
+  renderDashboard(); renderAsakai(); renderScada(); renderRequests(); renderOrders(); renderOperator(); renderManager(); renderLeavePanels(); renderPlanned(); renderAssets(); renderMaintenanceCards(); renderStock();renderBudget(); renderTechnicians(); renderAccessManagement(); renderFailureOptionCatalog(); renderReports(); renderAnalytics(); populateSelects(); enhanceSearchableAssetSelects(); updateCounts();renderNotifications();checkNewOperatorAssignments();
 }
 function updateCounts(){
   const open = state.orders.filter(o=>isWorkOrder(o)&&isActive(o)).length;
@@ -805,7 +856,7 @@ function updateCounts(){
   $('#navOpenCount').textContent = open; $('#navRequestCount').textContent = requests;
   const operatorOpen = operatorTechId ? state.orders.filter(o => isWorkOrder(o)&&isActive(o)&&operatorCanSeeOrder(o,operatorTechId)).length : 0;
   $('#navOperatorCount').textContent = operatorOpen;
-  if($('#navManagerCount'))$('#navManagerCount').textContent=state.orders.filter(o=>o.status==='Teyit Bekliyor'||o.operatorCorrectionPending).length;
+  if($('#navManagerCount'))$('#navManagerCount').textContent=state.orders.filter(o=>o.status==='Teyit Bekliyor'||o.operatorCorrectionPending).length+(state.leaveRequests||[]).filter(item=>item.status==='pending').length;
   if($('#navScadaCount'))$('#navScadaCount').textContent=(state.scadaMachines||[]).filter(machine=>scadaEffectiveStatus(machine)==='stopped').length;
   const dueLimit=dateOffset(7),maintenanceCount=state.assets.filter(a=>{const next=assetNextMaintenance(a);return next&&next<=dueLimit}).length;if($('#navMaintenanceCount'))$('#navMaintenanceCount').textContent=maintenanceCount;
   $('#sidebarSource').textContent = state.source?.name || 'Yerel kayıtlar';
@@ -1049,7 +1100,7 @@ function renderManager(){
   $('#managerLoginShell').classList.toggle('hidden',!!activeUser);$('#managerWorkspace').classList.toggle('hidden',!activeUser);
   const operatorRequests=state.orders.filter(o=>o.operatorCorrectionPending).sort((a,b)=>String(b.operatorCorrectionRequestedAt||'').localeCompare(String(a.operatorCorrectionRequestedAt||'')));
   const pending=state.orders.filter(o=>o.status==='Teyit Bekliyor').sort((a,b)=>String(b.confirmationRequestedAt||b.updatedAt||'').localeCompare(String(a.confirmationRequestedAt||a.updatedAt||'')));
-  $('#navManagerCount').textContent=state.orders.filter(o=>o.status==='Teyit Bekliyor'||o.operatorCorrectionPending).length;if(!activeUser)return;
+  $('#navManagerCount').textContent=state.orders.filter(o=>o.status==='Teyit Bekliyor'||o.operatorCorrectionPending).length+(state.leaveRequests||[]).filter(item=>item.status==='pending').length;if(!activeUser)return;
   $('#operatorCorrectionCount').textContent=`${operatorRequests.length} kayıt`;
   $('#operatorCorrectionList').innerHTML=operatorRequests.map(o=>`<article class="manager-approval-card"><div class="manager-approval-head"><div><span class="job-id">${escapeHtml(visibleWorkOrderNo(o))}</span><h3>${escapeHtml(o.title)}</h3></div><span class="badge">${escapeHtml(o.status)}</span></div><p class="manager-work-result"><strong>${escapeHtml(o.operatorCorrectionRequestedBy||'Operatör')}:</strong> ${escapeHtml(o.operatorCorrectionNote||'')}</p><div class="manager-approval-actions"><button type="button" class="secondary-btn" data-order="${o.id}">İş Emrini Aç</button><button type="button" class="secondary-btn" data-edit-order="${o.id}">Saat ve Duruşları Düzenle</button><button type="button" class="primary-btn" data-operator-correction-resolve="${o.id}">Çözüldü Olarak İşaretle</button></div></article>`).join('')||'<p class="subtext">Bekleyen düzeltme isteği yok.</p>';
   $('#managerSessionAvatar').textContent=activeUser.initials;$('#managerSessionName').textContent=activeUser.name;
@@ -1544,11 +1595,17 @@ function renderFailureOptionCatalog(){
   const stage=$('#faultCatalogForm').elements.stage.value,values=failureOptionsFor(stage);
   host.innerHTML=`<strong>${escapeHtml(FAILURE_STAGE_LABELS[stage])} · ${values.length} seçenek</strong><p>Listeden kaldırılan seçenekler yeni işlerde görünmez; geçmiş kayıtlar korunur.</p><div class="fault-catalog-list">${values.map(value=>`<div class="fault-catalog-row"><span>${escapeHtml(value)}</span><button type="button" class="danger-btn" data-fault-remove="${escapeHtml(value)}">Sil</button></div>`).join('')||'<p>Bu listede seçenek yok.</p>'}</div>`;
 }
+function syncAccessLeaveFields(form=$('#accessAccountForm')){
+  const start=form.elements.employmentStartDate.value,preview={employmentStartDate:start},renewal=leaveRenewalDate(preview),entitlement=annualLeaveEntitlement(preview);form.elements.leaveRenewalDate.value=renewal;form.elements.annualLeaveEntitlement.value=start?entitlement:''
+}
+function accessLeaveValues(form,existing={}){
+  const employmentStartDate=String(form.elements.employmentStartDate.value||''),changed=employmentStartDate!==String(existing.employmentStartDate||''),serviceYears=completedServiceYears({employmentStartDate});return{employmentStartDate,leaveBalanceDays:Number(form.elements.leaveBalanceDays.value||0),leaveRenewalDate:leaveRenewalDate({employmentStartDate}),annualLeaveEntitlement:annualLeaveEntitlement({employmentStartDate}),leaveAccrualServiceYears:changed?serviceYears:Number(existing.leaveAccrualServiceYears??serviceYears)}
+}
 function syncAccessPageFields(form=$('#accessAccountForm')){const managerAllowed=form.elements.managerAccess.checked,adminAllowed=form.elements.adminAccess.checked,panel=$('#pagePermissionFields');panel.classList.toggle('hidden',!managerAllowed);MANAGER_PAGES.forEach(page=>{const input=form.elements[`page_${page}`];input.disabled=adminAllowed;if(adminAllowed)input.checked=true})}
 function openAccessAccountModal(accountId=''){
   if(!isAdminManager()){toast('Giriş yetkilerini yalnızca Admin Yönetici düzenleyebilir.');return}
   const account=accountId?accessAccounts().find(item=>item.id===accountId):null;if(accountId&&!account)return;
-  const form=$('#accessAccountForm'),technician=account?.technician,manager=account?.manager;form.reset();form.elements.accountId.value=account?.id||'';form.elements.name.value=technician?.name||manager?.name||'';form.elements.technicianRole.value=technician?.role||'';form.elements.phone.value=technician?.phone||'';form.elements.email.value=technician?.email||manager?.email||'';form.elements.hourlyRate.value=Number(technician?.hourlyRate||0);form.elements.operatorAccess.checked=!!technician&&!technician.inactive&&technician.loginEnabled!==false;form.elements.managerAccess.checked=!!manager&&manager.active!==false;form.elements.adminAccess.checked=!!manager?.isAdmin;const visiblePages=manager?.isAdmin||!Array.isArray(manager?.visiblePages)?MANAGER_PAGES:manager.visiblePages;MANAGER_PAGES.forEach(page=>{form.elements[`page_${page}`].checked=(visiblePages.includes(page)||(page==='planned'&&visiblePages.includes('maintenanceCards')))});syncAccessPageFields(form);DELETE_AREAS.forEach(area=>{form.elements[`delete${area[0].toUpperCase()}${area.slice(1)}`].checked=!!manager?.deletePermissions?.[area]});form.elements.password.required=!account;form.elements.passwordConfirm.required=!account;$('#accessAccountModalTitle').textContent=account?'Giriş Yetkisini Düzenle':'Kullanıcı Ekle';$('#accessPasswordHint').textContent=account?'Boş bırakırsanız mevcut şifre korunur':'Yeni kullanıcı için zorunlu';$('#accessAccountError').classList.add('hidden');$('#deleteAccessAccountBtn').classList.toggle('hidden',!account);$('#accessAccountModal').classList.remove('hidden');setTimeout(()=>form.elements.name.focus(),50)
+  const form=$('#accessAccountForm'),technician=account?.technician,manager=account?.manager;form.reset();form.elements.accountId.value=account?.id||'';form.elements.name.value=technician?.name||manager?.name||'';form.elements.technicianRole.value=technician?.role||'';form.elements.phone.value=technician?.phone||'';form.elements.email.value=technician?.email||manager?.email||'';form.elements.hourlyRate.value=Number(technician?.hourlyRate||0);form.elements.employmentStartDate.value=technician?.employmentStartDate||'';form.elements.leaveBalanceDays.value=Number(technician?.leaveBalanceDays||0);syncAccessLeaveFields(form);form.elements.operatorAccess.checked=!!technician&&!technician.inactive&&technician.loginEnabled!==false;form.elements.managerAccess.checked=!!manager&&manager.active!==false;form.elements.adminAccess.checked=!!manager?.isAdmin;const visiblePages=manager?.isAdmin||!Array.isArray(manager?.visiblePages)?MANAGER_PAGES:manager.visiblePages;MANAGER_PAGES.forEach(page=>{form.elements[`page_${page}`].checked=(visiblePages.includes(page)||(page==='planned'&&visiblePages.includes('maintenanceCards')))});syncAccessPageFields(form);DELETE_AREAS.forEach(area=>{form.elements[`delete${area[0].toUpperCase()}${area.slice(1)}`].checked=!!manager?.deletePermissions?.[area]});form.elements.password.required=!account;form.elements.passwordConfirm.required=!account;$('#accessAccountModalTitle').textContent=account?'Giriş Yetkisini Düzenle':'Kullanıcı Ekle';$('#accessPasswordHint').textContent=account?'Boş bırakırsanız mevcut şifre korunur':'Yeni kullanıcı için zorunlu';$('#accessAccountError').classList.add('hidden');$('#deleteAccessAccountBtn').classList.toggle('hidden',!account);$('#accessAccountModal').classList.remove('hidden');setTimeout(()=>form.elements.name.focus(),50)
 }
 function closeAccessAccountModal(){$('#accessAccountModal').classList.add('hidden')}
 function accessAccountRemovalError(account){
@@ -1608,7 +1665,7 @@ async function saveAccessAccount(event){
     if(managerAllowed&&!adminAllowed&&!visiblePages.length){fail('En az bir görülebilecek sayfa seçin.');return}
     const user={id:accountId||undefined,fullName:name,email,password:password||undefined,specialty,phone:String(data.get('phone')||'').trim(),hourlyRate:Number(data.get('hourlyRate')||0),operatorAccess:operatorAllowed,managerAccess:managerAllowed,isAdmin:adminAllowed,visiblePages,deletePermissions:Object.fromEntries(DELETE_AREAS.map(area=>[area,data.has(`delete${area[0].toUpperCase()}${area.slice(1)}`)]))};
     const button=form.querySelector('[type="submit"]');if(button)button.disabled=true;
-    try{await window.PolatBakimCloud.manageUser({action:'upsert',user});mergeProductionProfiles(await window.PolatBakimCloud.listProfiles());closeAccessAccountModal();renderAll();toast('Kullanıcı Supabase üzerinde kaydedildi.')}catch(err){fail('Supabase kaydı başarısız: '+err.message)}finally{if(button)button.disabled=false}
+    try{await window.PolatBakimCloud.manageUser({action:'upsert',user});mergeProductionProfiles(await window.PolatBakimCloud.listProfiles());const technician=state.technicians.find(item=>item.accountId===accountId||String(item.email||'').toLocaleLowerCase('tr-TR')===email.toLocaleLowerCase('tr-TR'));if(technician)Object.assign(technician,accessLeaveValues(form,account?.technician||technician));closeAccessAccountModal();saveState();toast('Kullanıcı ve izin bilgileri Supabase üzerinde kaydedildi.')}catch(err){fail('Supabase kaydı başarısız: '+err.message)}finally{if(button)button.disabled=false}
     return
   }
   if(!name){fail('Ad soyad girin.');return}if(!account&&!operatorAllowed&&!managerAllowed){fail('Yeni kullanıcı için en az bir giriş türü seçin.');return}if(operatorAllowed&&!specialty){fail('Operatör için bakım görevi / uzmanlık girin.');return}if(!account&&password.length<4){fail('Yeni kullanıcı için en az 4 karakterli şifre girin.');return}if(password&&password.length<4){fail('Şifre en az 4 karakter olmalı.');return}if(password!==confirmation){fail('Şifreler eşleşmiyor.');return}
@@ -1619,8 +1676,8 @@ async function saveAccessAccount(event){
   if(managerAllowed&&!adminAllowed&&!visiblePages.length){fail('Yönetici girişi için en az bir görülebilecek sayfa seçin.');return}
   if(account?.manager?.isAdmin&&!adminAllowed&&adminCount===0){fail('Son Admin Yönetici yetkisi kaldırılamaz.');return}
   const id=account?.id||`ACC-U-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,initials=name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('tr-TR'),newHash=password?await hashOperatorPassword(password):'',sharedHash=account?.technician?.passwordHash||account?.manager?.passwordHash||DEFAULT_OPERATOR_PASSWORD_HASH,hash=newHash||sharedHash,now=new Date().toISOString();let technician=account?.technician,manager=account?.manager;
-  if(technician){Object.assign(technician,{accountId:id,name,initials,role:specialty||technician.role,phone:String(data.get('phone')||'').trim(),email,hourlyRate:Number(data.get('hourlyRate')||0),loginEnabled:operatorAllowed,updatedAt:now});if(operatorAllowed)technician.inactive=false;if(newHash)technician.passwordHash=newHash}
-  else if(operatorAllowed){technician={id:`T${Date.now()}`,accountId:id,name,initials,role:specialty,phone:String(data.get('phone')||'').trim(),email,hourlyRate:Number(data.get('hourlyRate')||0),passwordHash:hash,loginEnabled:true,inactive:false,createdAt:now};state.technicians.push(technician)}
+  if(technician){Object.assign(technician,{accountId:id,name,initials,role:specialty||technician.role,phone:String(data.get('phone')||'').trim(),email,hourlyRate:Number(data.get('hourlyRate')||0),loginEnabled:operatorAllowed,updatedAt:now,...accessLeaveValues(form,technician)});if(operatorAllowed)technician.inactive=false;if(newHash)technician.passwordHash=newHash}
+  else if(operatorAllowed){technician={id:`T${Date.now()}`,accountId:id,name,initials,role:specialty,phone:String(data.get('phone')||'').trim(),email,hourlyRate:Number(data.get('hourlyRate')||0),passwordHash:hash,loginEnabled:true,inactive:false,createdAt:now,...accessLeaveValues(form)};state.technicians.push(technician)}
   if(manager){Object.assign(manager,{accountId:id,name,initials,email,active:managerAllowed,updatedAt:now});if(newHash)manager.passwordHash=newHash}
   else if(managerAllowed){manager={id:`YG${Date.now()}`,accountId:id,name,initials,email,passwordHash:hash,active:true,createdAt:now};state.approvers.push(manager)}
   if(manager){manager.isAdmin=adminAllowed;manager.deletePermissions=Object.fromEntries(DELETE_AREAS.map(area=>[area,data.has(`delete${area[0].toUpperCase()}${area.slice(1)}`)]));if(managerAllowed)manager.visiblePages=adminAllowed?[...MANAGER_PAGES]:visiblePages}
@@ -2471,6 +2528,8 @@ $('#operatorLogoutBtn').addEventListener('click',()=>lockAccess('operator'));
 $('#operatorSearch').addEventListener('input',renderOperator);
 $('#adminOperatorTechSelect').addEventListener('change',event=>{if(!adminOperatorControlActive())return;adminOperatorTechId=event.target.value;operatorStatus='';if(adminOperatorTechId)sessionStorage.setItem(ADMIN_OPERATOR_SESSION_KEY,adminOperatorTechId);else sessionStorage.removeItem(ADMIN_OPERATOR_SESSION_KEY);$$('#operatorTabs button').forEach(button=>button.classList.toggle('active',!button.dataset.operatorStatus));renderOperator()});
 $('#operatorNotificationBtn').addEventListener('click',enableOperatorNotifications);
+$('#operatorLeaveRequestBtn').addEventListener('click',()=>openLeaveRequestModal('operator'));
+$('#operatorLeaveHistoryBtn').addEventListener('click',()=>openLeaveHistory('operator'));
 $('#operatorInboxBtn').addEventListener('click',openOperatorInbox);
 $('#operatorInboxRefreshBtn').addEventListener('click',loadOperatorInbox);
 $$('.operator-inbox-close').forEach(button=>button.addEventListener('click',closeOperatorInbox));
@@ -2482,6 +2541,9 @@ $('#managerLoginForm').addEventListener('submit',async e=>{e.preventDefault();co
 $('#toggleManagerPassword').addEventListener('click',e=>{const input=$('#managerPassword'),show=input.type==='password';input.type=show?'text':'password';e.currentTarget.textContent=show?'Gizle':'Göster';e.currentTarget.setAttribute('aria-label',show?'Şifreyi gizle':'Şifreyi göster')});
 $('#managerLogoutBtn').addEventListener('click',()=>lockAccess('manager'));
 $('#managerPasswordBtn').addEventListener('click',()=>{if(currentApproverId)openSimple('approver-password',currentApproverId)});
+$('#managerLeaveRequestBtn').addEventListener('click',()=>openLeaveRequestModal('manager'));
+$('#managerLeaveHistoryBtn').addEventListener('click',()=>openLeaveHistory('manager'));
+$('#managerLeaveList').addEventListener('click',event=>{const approve=event.target.closest('[data-leave-approve]'),reject=event.target.closest('[data-leave-reject]');if(approve)reviewLeaveRequest(approve.dataset.leaveApprove,'approved');else if(reject)reviewLeaveRequest(reject.dataset.leaveReject,'rejected')});
 $('#addAccessAccountBtn').addEventListener('click',()=>openAccessAccountModal());
 $('#faultCatalogForm').elements.stage.addEventListener('change',renderFailureOptionCatalog);
 let pendingFaultOptionRemoval=null;
@@ -2506,7 +2568,17 @@ $('#accessAccountsTable').addEventListener('keydown',event=>{const row=event.tar
 $$('.access-account-close').forEach(button=>button.addEventListener('click',closeAccessAccountModal));
 $('#accessAccountModal').addEventListener('click',event=>{if(event.target===event.currentTarget)closeAccessAccountModal()});
 $('#accessAccountForm').addEventListener('submit',saveAccessAccount);
-$('#accessAccountForm').addEventListener('change',event=>{if(['managerAccess','adminAccess'].includes(event.target.name))syncAccessPageFields(event.currentTarget)});
+$('#accessAccountForm').addEventListener('change',event=>{if(['managerAccess','adminAccess'].includes(event.target.name))syncAccessPageFields(event.currentTarget);if(event.target.name==='employmentStartDate')syncAccessLeaveFields(event.currentTarget)});
+$('#leaveRequestForm').addEventListener('submit',saveLeaveRequest);
+$('#leaveRequestForm').addEventListener('change',syncLeaveRequestForm);
+$('#leaveRequestForm').addEventListener('input',event=>{if(['startDate','endDate'].includes(event.target.name))syncLeaveRequestForm()});
+$$('.leave-request-close').forEach(button=>button.addEventListener('click',closeLeaveRequestModal));
+$('#leaveRequestModal').addEventListener('click',event=>{if(event.target===event.currentTarget)closeLeaveRequestModal()});
+$$('.leave-history-close').forEach(button=>button.addEventListener('click',closeLeaveHistory));
+$('#leaveHistoryModal').addEventListener('click',event=>{if(event.target===event.currentTarget)closeLeaveHistory()});
+$('#leaveHistoryPersonFilter').addEventListener('change',renderLeaveHistory);
+$('#leaveHistoryYearFilter').addEventListener('change',renderLeaveHistory);
+$('#leaveHistoryStatusFilter').addEventListener('change',renderLeaveHistory);
 $('#deleteAccessAccountBtn').addEventListener('click',()=>openRemoveAccessAccountConfirm($('#accessAccountForm').elements.accountId.value));
 $('#removeAccessAccountCancelBtn').addEventListener('click',closeRemoveAccessAccountConfirm);
 $('#removeAccessAccountConfirmBtn').addEventListener('click',()=>{const id=$('#removeAccessAccountModal').dataset.accountId;if(id)removeAccessAccount(id)});
