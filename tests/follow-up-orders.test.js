@@ -32,6 +32,7 @@ test('takip tamamlanmadan önce kullanıcı onayı gerekir', () => {
     approverById: () => ({ id: 'Y1', name: 'Yönetici' }),
     confirm: () => allow,
     addActivity: () => {},
+    appendOrderEvent: () => {},
     saveState: () => { saved++ },
     toast: () => {},
     openSimple: () => {},
@@ -60,13 +61,21 @@ test('takipten oluşturulan iş emri kısa atama ekranını kullanır ve iki yö
 })
 
 test('iş emrine bağlı takipte satın alma bilgileri isteğe bağlıdır ve girilirse iş emrine kaydedilir', () => {
-  assert.match(html, /data-linked-follow-up-field>Satın alma talep numarası/)
-  assert.match(html, /data-linked-follow-up-field>Satın alma talep açılış tarihi/)
+  assert.match(html, /class="full" data-linked-follow-up-field>Satın alma talep numarası/)
+  assert.match(html, /class="full" data-linked-follow-up-field>Satın alma talep açılış tarihi/)
   assert.match(app, /field\.required=false/)
   assert.doesNotMatch(app, /İş emrine bağlı takipte satın alma talep numarası ve açılış tarihi zorunludur/)
   assert.match(app, /linkedOrder\.managementPurchaseRequestNo=purchaseRequestNo/)
   assert.match(app, /linkedOrder\.managementPurchaseRequestOpenedAt=purchaseRequestOpenedAt/)
   assert.match(app, /notificationNo:String\(data\.get\('notificationNo'\).*purchaseRequestNo,purchaseRequestOpenedAt,requestOpenedAt/)
+})
+
+test('satın alma bilgileri iş emri bağlantısı olmasa da görünür ve kaydedilir', () => {
+  assert.match(app, /label\.classList\.remove\('hidden'\)/)
+  assert.match(app, /field\.disabled=false;field\.required=false/)
+  assert.match(app, /purchaseRequestNo=String\(data\.get\('purchaseRequestNo'\)\|\|''\)\.trim\(\)/)
+  assert.match(app, /purchaseRequestOpenedAt=String\(data\.get\('purchaseRequestOpenedAt'\)\|\|''\)/)
+  assert.match(app, /renderOrderTimeline\(record,250\)/)
 })
 
 test('iş emrine bağlı takip penceresi iş emrinin değişiklik geçmişini ikinci sayfada gösterir', () => {
