@@ -5,6 +5,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 
 const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8')
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')
 
 test('iş emri olmayan açık takipte iş emri oluşturma eylemi görünür', () => {
   const start = app.indexOf('function followUpLinkedOrder(')
@@ -56,6 +57,24 @@ test('takipten oluşturulan iş emri kısa atama ekranını kullanır ve iki yö
   assert.match(app, /sourceFollowUpId:followUp\.id/)
   assert.match(app, /notificationNo:String\(data\.get\('notificationNo'\)/)
   assert.match(app, /data-follow-up-order/)
+})
+
+test('iş emrine bağlı takipte satın alma bilgileri zorunlu tutulur ve iş emrine kaydedilir', () => {
+  assert.match(html, /data-linked-follow-up-field>Satın alma talep numarası/)
+  assert.match(html, /data-linked-follow-up-field>Satın alma talep açılış tarihi/)
+  assert.match(app, /field\.required=linked/)
+  assert.match(app, /İş emrine bağlı takipte satın alma talep numarası ve açılış tarihi zorunludur/)
+  assert.match(app, /linkedOrder\.managementPurchaseRequestNo=purchaseRequestNo/)
+  assert.match(app, /linkedOrder\.managementPurchaseRequestOpenedAt=purchaseRequestOpenedAt/)
+  assert.match(app, /notificationNo:String\(data\.get\('notificationNo'\).*purchaseRequestNo,purchaseRequestOpenedAt,requestOpenedAt/)
+})
+
+test('iş emrine bağlı takip penceresi iş emrinin değişiklik geçmişini ikinci sayfada gösterir', () => {
+  assert.match(html, /data-follow-up-page-button="details">Takip Bilgileri/)
+  assert.match(html, /data-follow-up-page-button="history">Değişiklik Geçmişi/)
+  assert.match(app, /renderOrderTimeline\(linkedOrder,250\)/)
+  assert.match(app, /function setFollowUpPage\(/)
+  assert.match(app, /Bağlı takip konusu güncellendi/)
 })
 
 test('takipten iş emri oluştururken normal aranabilir ekipman seçimi kullanılır', () => {
