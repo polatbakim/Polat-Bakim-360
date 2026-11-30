@@ -199,6 +199,11 @@
     const {data,error}=await client.rpc('update_operator_order',{p_id:config.workspaceId||'polat-bakim-main',p_order_id:order.id,p_patch:order});
     if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data
   }
+  async function pushOperatorLeaveRequest(request){
+    if(!client||!profile?.operator_access||!request?.id)return null;emit('syncing');
+    const {data,error}=await client.rpc('create_operator_leave_request',{p_id:config.workspaceId||'polat-bakim-main',p_request:request});
+    if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data
+  }
   function queueState(payload){
     if(!configured||config.syncEnabled===false||!profile?.manager_access||!syncReady)return;
     clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;activeSaves++;pushState(payload).catch(error=>emit('error',{message:error.message})).finally(()=>{activeSaves--})},900)
@@ -214,5 +219,5 @@
   function onStatus(fn){listeners.add(fn);return()=>listeners.delete(fn)}
   function getInfo(){return{configured,connected:Boolean(client&&profile),profile,version,syncReady,pendingSave:Boolean(saveTimer)||activeSaves>0,pushConfigured:Boolean(config.pushVapidPublicKey),pushEnabled}}
 
-  window.PolatBakimCloud={configured,init,signIn,signInOperator,signInOperatorEmail,listProfiles,manageUser,changeOwnPassword,uploadLayout,downloadLayout,deleteLayout,enableWebPush,disableWebPush,listOwnPushEvents,signOut,pullState,pullOperatorState,pushState,checkLegacyLaborImportGuard,checkOperatorCrewGuard,checkOperatorSharedCompletionGuard,checkOperatorIndividualLaborGuard,pushOperatorOrder,queueState,startRealtime,onStatus,getInfo};
+  window.PolatBakimCloud={configured,init,signIn,signInOperator,signInOperatorEmail,listProfiles,manageUser,changeOwnPassword,uploadLayout,downloadLayout,deleteLayout,enableWebPush,disableWebPush,listOwnPushEvents,signOut,pullState,pullOperatorState,pushState,checkLegacyLaborImportGuard,checkOperatorCrewGuard,checkOperatorSharedCompletionGuard,checkOperatorIndividualLaborGuard,pushOperatorOrder,pushOperatorLeaveRequest,queueState,startRealtime,onStatus,getInfo};
 })();
