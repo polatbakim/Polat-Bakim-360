@@ -22,8 +22,29 @@ test('yönetici onayı arıza kapanış tarihi ve takip alanlarını içerir', (
   assert.match(html, /name="managerManagementStatus"/)
   assert.match(html, /name="managerManagementOwnerId"/)
   assert.match(html, /name="managerManagementDueAt"/)
-  assert.match(app, /Arıza kapanış tarihi boşsa yönetim durumu, sorumlu ve takip tarihi zorunludur/)
-  assert.match(app, /applyOrderManagementTracking\(o,\{faultClosedAt,managementStatus,managementOwnerId,managementDueAt,managementNote\}\)/)
+  assert.match(html, /name="managerManagementPurchaseRequestNo"/)
+  assert.match(html, /name="managerManagementPurchaseRequestOpenedAt"/)
+  assert.match(app, /satın alma talep bilgileri zorunludur/)
+  assert.match(app, /managementPurchaseRequestNo/)
+  assert.match(app, /managementPurchaseRequestOpenedAt/)
+})
+
+test('tüm açık yönetim durumlarında satın alma talep bilgileri zorunlu ve kalıcıdır', () => {
+  assert.match(app, /\['managementStatus','managementOwnerId','managementDueAt','managementPurchaseRequestNo','managementPurchaseRequestOpenedAt'\]/)
+  assert.match(app, /\['managerManagementStatus','managerManagementOwnerId','managerManagementDueAt','managerManagementPurchaseRequestNo','managerManagementPurchaseRequestOpenedAt'\]/)
+  assert.match(app, /order\.managementPurchaseRequestNo=managementPurchaseRequestNo/)
+  assert.match(app, /order\.managementPurchaseRequestOpenedAt=managementPurchaseRequestOpenedAt/)
+  assert.match(app, /order\.managementPurchaseRequestNo='';order\.managementPurchaseRequestOpenedAt=''/)
+  assert.match(app, /value="\$\{escapeHtml\(order\.managementPurchaseRequestNo\|\|''\)\}"/)
+  assert.match(app, /managerManagementPurchaseRequestNo\.value=o\.managementPurchaseRequestNo\|\|''/)
+})
+
+test('yönetim takibi penceresinde iş emrinin değişiklik geçmişi ikinci sayfada gösterilir', () => {
+  assert.match(app, /data-management-page-button="details">Takip Bilgileri/)
+  assert.match(app, /data-management-page-button="history">Değişiklik Geçmişi/)
+  assert.match(app, /renderOrderTimeline\(order,250\)/)
+  assert.match(app, /function setSimpleManagementPage\(/)
+  assert.match(app, /submit\.classList\.toggle\('hidden',history\)/)
 })
 
 test('arıza kapanmamış işte tarih boş kalır ve yönetim takibi açılabilir', () => {
