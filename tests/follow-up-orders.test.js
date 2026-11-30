@@ -59,11 +59,11 @@ test('takipten oluşturulan iş emri kısa atama ekranını kullanır ve iki yö
   assert.match(app, /data-follow-up-order/)
 })
 
-test('iş emrine bağlı takipte satın alma bilgileri zorunlu tutulur ve iş emrine kaydedilir', () => {
+test('iş emrine bağlı takipte satın alma bilgileri isteğe bağlıdır ve girilirse iş emrine kaydedilir', () => {
   assert.match(html, /data-linked-follow-up-field>Satın alma talep numarası/)
   assert.match(html, /data-linked-follow-up-field>Satın alma talep açılış tarihi/)
-  assert.match(app, /field\.required=linked/)
-  assert.match(app, /İş emrine bağlı takipte satın alma talep numarası ve açılış tarihi zorunludur/)
+  assert.match(app, /field\.required=false/)
+  assert.doesNotMatch(app, /İş emrine bağlı takipte satın alma talep numarası ve açılış tarihi zorunludur/)
   assert.match(app, /linkedOrder\.managementPurchaseRequestNo=purchaseRequestNo/)
   assert.match(app, /linkedOrder\.managementPurchaseRequestOpenedAt=purchaseRequestOpenedAt/)
   assert.match(app, /notificationNo:String\(data\.get\('notificationNo'\).*purchaseRequestNo,purchaseRequestOpenedAt,requestOpenedAt/)

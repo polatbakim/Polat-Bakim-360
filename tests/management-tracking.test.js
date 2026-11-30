@@ -24,14 +24,15 @@ test('yönetici onayı arıza kapanış tarihi ve takip alanlarını içerir', (
   assert.match(html, /name="managerManagementDueAt"/)
   assert.match(html, /name="managerManagementPurchaseRequestNo"/)
   assert.match(html, /name="managerManagementPurchaseRequestOpenedAt"/)
-  assert.match(app, /satın alma talep bilgileri zorunludur/)
+  assert.doesNotMatch(app, /satın alma talep bilgileri zorunludur/)
   assert.match(app, /managementPurchaseRequestNo/)
   assert.match(app, /managementPurchaseRequestOpenedAt/)
 })
 
-test('tüm açık yönetim durumlarında satın alma talep bilgileri zorunlu ve kalıcıdır', () => {
-  assert.match(app, /\['managementStatus','managementOwnerId','managementDueAt','managementPurchaseRequestNo','managementPurchaseRequestOpenedAt'\]/)
-  assert.match(app, /\['managerManagementStatus','managerManagementOwnerId','managerManagementDueAt','managerManagementPurchaseRequestNo','managerManagementPurchaseRequestOpenedAt'\]/)
+test('tüm açık yönetim durumlarında satın alma talep bilgileri isteğe bağlı ve kalıcıdır', () => {
+  assert.match(app, /\['managementStatus','managementOwnerId','managementDueAt'\]/)
+  assert.match(app, /\['managerManagementStatus','managerManagementOwnerId','managerManagementDueAt'\]/)
+  assert.match(app, /optionalField\.required=false/)
   assert.match(app, /order\.managementPurchaseRequestNo=managementPurchaseRequestNo/)
   assert.match(app, /order\.managementPurchaseRequestOpenedAt=managementPurchaseRequestOpenedAt/)
   assert.match(app, /order\.managementPurchaseRequestNo='';order\.managementPurchaseRequestOpenedAt=''/)
