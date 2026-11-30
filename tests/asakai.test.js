@@ -18,10 +18,18 @@ test('Asakai ekranı menü, yetki ve sayfa görünümüyle sunulur', () => {
 })
 
 test('mavi yaka ekranında dün biten işçilikler ve bugünün planı hesaplanır', () => {
-  assert.match(app, /String\(labor\.finish\|\|''\)\.slice\(0,10\)===yesterdayKey/)
+  assert.match(app, /laborDateKeys\.has\(String\(labor\.finish\|\|''\)\.slice\(0,10\)\)/)
   assert.match(app, /String\(order\.scheduledDate\|\|order\.dueDate\|\|''\)\.slice\(0,10\)===todayKey/)
+  assert.doesNotMatch(app, /order\.status!=='İptal'&&order\.status!=='Tamamlandı'&&String\(order\.scheduledDate/)
   assert.match(html, /Dün Bitirilen İşçilikler/)
   assert.match(html, /Bugüne Planlanan İşler/)
+})
+
+test('pazartesi önceki cuma ve cumartesi işçilikleri birlikte gösterilir', () => {
+  assert.match(app, /monday=now\.getDay\(\)===1/)
+  assert.match(app, /monday\?\[-3,-2\]:\[-1\]/)
+  assert.match(app, /Cuma ve Cumartesi Bitirilen İşçilikler/)
+  assert.match(app, /Cuma–Cumartesi işçiliği/)
 })
 
 test('beyaz yaka ekranında geciken, bugün terminlenen ve yaklaşan takipler ayrılır', () => {
