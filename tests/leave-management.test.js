@@ -55,6 +55,8 @@ test('izin süresi hafta sonunu iş gününe katmaz', () => {
 })
 
 test('operatör ve yönetici izin ekranları ile negatif bakiye alanı bulunur', () => {
+  assert.match(html, /class="nav-item" data-view="leave"/)
+  assert.match(html, /id="leaveView"/)
   assert.match(html, /id="operatorLeavePanel"/)
   assert.match(html, /id="managerLeaveRequestBtn"/)
   assert.match(html, /id="leaveRequestModal"/)
@@ -64,6 +66,15 @@ test('operatör ve yönetici izin ekranları ile negatif bakiye alanı bulunur',
   assert.match(html, /name="employmentStartDate" type="date"/)
   assert.match(html, /name="leaveBalanceDays" type="number" step="1"/)
   assert.doesNotMatch(html, /name="leaveBalanceDays"[^>]*min=/)
+})
+
+test('operatör izin sayfasına genişleyebilir yan menüden ulaşır', () => {
+  assert.match(html, /id="operatorPortalMenuBtn"/)
+  assert.match(html, /id="operatorPortalMenu"/)
+  assert.match(html, /data-operator-portal-view="operator"/)
+  assert.match(html, /data-operator-portal-view="leave"/)
+  assert.match(app, /\!\['operator','leave'\]\.includes\(view\)/)
+  assert.match(app, /const MANAGER_PAGES=\[[^\]]*'manager','leave'/)
 })
 
 test('operatör izin talebi yalnızca kontrollü Supabase fonksiyonuyla kaydedilir', () => {
