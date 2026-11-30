@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b8174">
   <link rel="icon" type="image/svg+xml" href="icons/polat-bakim.svg?v=20261001">
   <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="styles.css?v=20261130-optional-purchase-v45">
+<link rel="stylesheet" href="styles.css?v=20261130-asakai-followup-v46">
   <link rel="stylesheet" href="fault-catalog.css?v=20260929-time-save">
   <link rel="stylesheet" href="completion-time.css?v=20261002-mobile-correction">
   <link rel="stylesheet" href="avatar-alignment.css?v=20260929-avatar-center">
@@ -50,6 +50,7 @@
       <nav class="nav" aria-label="Ana menü">
         <p class="nav-label">KONTROL MERKEZİ</p>
         <button class="nav-item active" data-view="dashboard"><span class="nav-icon">⌂</span>Dashboard</button>
+        <button class="nav-item" data-view="asakai"><span class="nav-icon">◫</span>Asakai Takip</button>
         <button class="nav-item" data-view="scada"><span class="nav-icon">◉</span>Arızalı Duruş SCADA <b id="navScadaCount">0</b></button>
 
         <p class="nav-label">İŞ YÖNETİMİ</p>
@@ -120,6 +121,29 @@
           <div class="empty-state hidden" id="followUpEmpty"><span>✓</span><h3>Takip edilecek konu yok</h3><p>Aranacak, görüşülecek veya termin alınacak konuları buraya ekleyin.</p></div>
         </section>
 
+      </section>
+
+      <section class="view" id="asakaiView">
+        <div class="asakai-hero">
+          <div><span>GÜNLÜK OPERASYON TOPLANTISI</span><h2>Asakai Takip</h2><p>Dünün saha sonuçları, bugünün bakım planı ve yönetim takip gündemi.</p></div>
+          <div class="asakai-date-card"><small>TOPLANTI GÜNÜ</small><strong id="asakaiDateLabel">—</strong><span id="asakaiWeekdayLabel">—</span></div>
+        </div>
+        <div class="asakai-summary" id="asakaiSummary"></div>
+        <section class="asakai-persona asakai-blue">
+          <div class="asakai-persona-head"><div class="asakai-persona-title"><b>MY</b><div><small>MAVİ YAKA</small><h2>Saha ve İşçilik Takibi</h2><p>Bir önceki gün tamamlanan kişi bazlı işçilikler ve bugüne planlanan işler.</p></div></div><span id="asakaiBlueCount">0 kayıt</span></div>
+          <div class="asakai-grid two">
+            <article class="panel asakai-board"><div class="asakai-board-head"><div><i class="asakai-dot completed"></i><div><h3>Dün Bitirilen İşçilikler</h3><p id="asakaiYesterdayLabel">—</p></div></div><b id="asakaiCompletedCount">0</b></div><div class="asakai-list" id="asakaiCompletedLabor"></div></article>
+            <article class="panel asakai-board"><div class="asakai-board-head"><div><i class="asakai-dot planned"></i><div><h3>Bugüne Planlanan İşler</h3><p>Plan tarihi bugün olan açık iş emirleri</p></div></div><b id="asakaiPlannedCount">0</b></div><div class="asakai-list" id="asakaiTodayOrders"></div></article>
+          </div>
+        </section>
+        <section class="asakai-persona asakai-white">
+          <div class="asakai-persona-head"><div class="asakai-persona-title"><b>BY</b><div><small>BEYAZ YAKA</small><h2>Yönetim Takip Gündemi</h2><p>Takip edilen konulardaki geciken, bugün terminlenen ve yaklaşan işler.</p></div></div><span id="asakaiWhiteCount">0 kayıt</span></div>
+          <div class="asakai-grid three">
+            <article class="panel asakai-board overdue"><div class="asakai-board-head"><div><i class="asakai-dot overdue"></i><div><h3>Geciken İşler</h3><p>Termin tarihi geçmiş açık konular</p></div></div><b id="asakaiOverdueCount">0</b></div><div class="asakai-list" id="asakaiOverdueFollowUps"></div></article>
+            <article class="panel asakai-board today"><div class="asakai-board-head"><div><i class="asakai-dot today"></i><div><h3>Bugün Terminlenenler</h3><p>Bugün sonuçlandırılması beklenenler</p></div></div><b id="asakaiTodayFollowUpCount">0</b></div><div class="asakai-list" id="asakaiTodayFollowUps"></div></article>
+            <article class="panel asakai-board upcoming"><div class="asakai-board-head"><div><i class="asakai-dot upcoming"></i><div><h3>Yaklaşan İşler</h3><p>Önümüzdeki 7 günün takip konuları</p></div></div><b id="asakaiUpcomingCount">0</b></div><div class="asakai-list" id="asakaiUpcomingFollowUps"></div></article>
+          </div>
+        </section>
       </section>
 
 
@@ -475,7 +499,7 @@
       <div class="modal-head"><div><span class="modal-eyebrow">GİRİŞ YETKİLERİ</span><h2 id="accessAccountModalTitle">Kullanıcı Ekle</h2><p>Supabase hesabını, giriş türlerini ve yetkilerini belirleyin.</p></div><button type="button" class="icon-btn access-account-close" aria-label="Kapat">×</button></div>
       <input type="hidden" name="accountId">
         <div class="form-section"><div class="form-grid"><label class="full">Ad soyad<input required name="name" autocomplete="name"></label><label class="full">Bakım görevi / uzmanlık<input name="technicianRole" placeholder="Örn. Mekanik Bakım"></label><label>Telefon / dahili<input name="phone" placeholder="İsteğe bağlı"></label><label>E-posta adresi<input name="email" type="email" autocomplete="email" required placeholder="ad.soyad@firma.com"></label><label>Saatlik işçilik ücreti (₺)<input name="hourlyRate" type="number" min="0" step="0.01" value="0"></label></div><div class="access-role-fields"><label><input type="checkbox" name="operatorAccess"><span><strong>Operatör girişi</strong><small>Kendisine atanan iş emirlerini görür.</small></span></label><label><input type="checkbox" name="managerAccess"><span><strong>Yönetici girişi</strong><small>Yönetim ekranlarına ve onaylara erişir.</small></span></label></div><div id="adminPermissionFields" class="admin-permission-fields"><strong>Admin Yönetici ve silme yetkileri</strong><p class="subtext">Bu alanı yalnızca Admin Yönetici düzenleyebilir.</p><label><input type="checkbox" name="adminAccess"> Admin Yönetici (tüm işlemlere müdahale ve tüm silme yetkileri)</label><div class="admin-permission-grid"><label><input type="checkbox" name="deleteOrders"> İş emirleri</label><label><input type="checkbox" name="deleteRequests"> İş talepleri</label><label><input type="checkbox" name="deleteAssets"> Makine kartları</label><label><input type="checkbox" name="deleteMaintenance"> Bakım kartları</label><label><input type="checkbox" name="deleteStock"> Stok kartları</label><label><input type="checkbox" name="deletePersonnel"> Personel</label><label><input type="checkbox" name="deleteFollowUps"> Takipler</label><label><input type="checkbox" name="deleteBudget"> Bütçe / satın alma</label><label><input type="checkbox" name="deleteScada"> SCADA düzeni</label></div></div><div class="form-grid"><label class="full">Şifre <span id="accessPasswordHint">Yeni kullanıcı için zorunlu</span><input name="password" type="password" minlength="8" autocomplete="new-password"></label><label class="full">Şifre tekrarı<input name="passwordConfirm" type="password" minlength="8" autocomplete="new-password"></label></div><p class="access-account-note">Bu şifre geçicidir. Kullanıcı ilk girişte kendi şifresini belirler. Düzenlerken şifre boş bırakılırsa mevcut şifre korunur; yeni şifre girilirse kullanıcı yeniden değiştirmek zorunda kalır.</p><p class="access-error hidden" id="accessAccountError" role="alert"></p></div>
-      <div class="form-section access-page-section hidden" id="pagePermissionFields"><h3>Görülebilecek Sayfalar</h3><p>Yönetici girişinde bu kişinin açabileceği sayfaları seçin. Operatör girişi kendi iş ekranıyla sınırlıdır; Admin Yönetici tüm sayfaları görür.</p><div class="access-page-grid"><label><input type="checkbox" name="page_dashboard"> Dashboard</label><label><input type="checkbox" name="page_scada"> Arızalı Duruş SCADA</label><label><input type="checkbox" name="page_requests"> İş Talepleri</label><label><input type="checkbox" name="page_orders"> İş Emirleri</label><label><input type="checkbox" name="page_planned"> Planlı Bakım</label><label><input type="checkbox" name="page_assets"> Makine Bakım Kartları</label><label><input type="checkbox" name="page_stock"> Malzeme &amp; Stok</label><label><input type="checkbox" name="page_budget"> Bütçe &amp; Satın Alma</label><label><input type="checkbox" name="page_operator"> Operatör Sayfası</label><label><input type="checkbox" name="page_manager"> Yönetici Onayları</label><label><input type="checkbox" name="page_technicians"> Personel</label><label><input type="checkbox" name="page_analytics"> Esnek Analiz</label><label><input type="checkbox" name="page_reports"> Raporlar &amp; Analiz</label></div></div>
+      <div class="form-section access-page-section hidden" id="pagePermissionFields"><h3>Görülebilecek Sayfalar</h3><p>Yönetici girişinde bu kişinin açabileceği sayfaları seçin. Operatör girişi kendi iş ekranıyla sınırlıdır; Admin Yönetici tüm sayfaları görür.</p><div class="access-page-grid"><label><input type="checkbox" name="page_dashboard"> Dashboard</label><label><input type="checkbox" name="page_asakai"> Asakai Takip</label><label><input type="checkbox" name="page_scada"> Arızalı Duruş SCADA</label><label><input type="checkbox" name="page_requests"> İş Talepleri</label><label><input type="checkbox" name="page_orders"> İş Emirleri</label><label><input type="checkbox" name="page_planned"> Planlı Bakım</label><label><input type="checkbox" name="page_assets"> Makine Bakım Kartları</label><label><input type="checkbox" name="page_stock"> Malzeme &amp; Stok</label><label><input type="checkbox" name="page_budget"> Bütçe &amp; Satın Alma</label><label><input type="checkbox" name="page_operator"> Operatör Sayfası</label><label><input type="checkbox" name="page_manager"> Yönetici Onayları</label><label><input type="checkbox" name="page_technicians"> Personel</label><label><input type="checkbox" name="page_analytics"> Esnek Analiz</label><label><input type="checkbox" name="page_reports"> Raporlar &amp; Analiz</label></div></div>
       <div class="modal-actions"><button type="button" class="danger-btn hidden" id="deleteAccessAccountBtn">Kullanıcıyı Sil</button><button type="button" class="secondary-btn access-account-close">Vazgeç</button><button type="submit" class="primary-btn">Kaydet</button></div>
     </form>
   </div>
@@ -498,8 +522,8 @@
           <label>Öncelik<select name="priority" required><option>Düşük</option><option selected>Orta</option><option>Yüksek</option><option>Acil</option></select></label>
           <label class="full">Kişi / firma / bölüm<input name="contact" placeholder="Örn. ABC Servis · Ahmet Bey"></label>
           <label class="full">Bildirim numarası<input name="notificationNo" placeholder="Örn. 10016125"></label>
-          <label class="full hidden" data-linked-follow-up-field>Satın alma talep numarası (isteğe bağlı)<input name="purchaseRequestNo" placeholder="Örn. 1000123456"></label>
-          <label class="full hidden" data-linked-follow-up-field>Satın alma talep açılış tarihi (isteğe bağlı)<input type="datetime-local" name="purchaseRequestOpenedAt"></label>
+          <label class="full" data-linked-follow-up-field>Satın alma talep numarası (isteğe bağlı)<input name="purchaseRequestNo" placeholder="Örn. 1000123456"></label>
+          <label class="full" data-linked-follow-up-field>Satın alma talep açılış tarihi (isteğe bağlı)<input type="datetime-local" name="purchaseRequestOpenedAt"></label>
           <label class="full">Talep açılış zamanı<input type="datetime-local" name="requestOpenedAt" required><span class="subtext">Otomatik doldurulur; yalnızca Admin Yönetici düzeltebilir.</span></label>
           <label class="full">Açıklama ve beklenen sonuç<textarea name="note" rows="4" placeholder="Görüşülecek konu, istenecek termin veya beklenen yanıt..."></textarea></label>
         </div></div>
@@ -697,10 +721,10 @@
 
   <div class="toast hidden" id="toast"><span>✓</span><p></p></div>
   <script src="supabase-config.js"></script>
-<script src="supabase-cloud.js?v=20261130-optional-purchase-v45"></script>
+<script src="supabase-cloud.js?v=20261130-asakai-followup-v46"></script>
   <script src="vendor/qrcode.min.js"></script>
   <script src="vendor/xlsx.full.min.js"></script>
-<script src="app.js?v=20261130-optional-purchase-v45"></script>
+<script src="app.js?v=20261130-asakai-followup-v46"></script>
   <script src="machine-import.js?v=20260930-machine-import-v1"></script>
   <script src="legacy-labor-import.js?v=20261009-legacy-wait-v2"></script>
 </body>
