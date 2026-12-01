@@ -662,7 +662,7 @@
         <label class="full">Malzeme tanımı<input name="materialName" required maxlength="160" placeholder="Örn. OMRON sensör"></label>
         <label>Miktar / birim<input name="quantity" maxlength="80" placeholder="Örn. 2 adet"></label>
         <label>Teslim alacak operatör<select name="technicianId" required></select></label>
-        <label class="full">Talep tarihi<input name="requestDate" type="datetime-local" required></label>
+        <label class="full">Teslimatın beklendiği tarih<input name="requestDate" type="datetime-local" required><small>Malzemenin operatöre ulaşmasının beklendiği tarih ve saat.</small></label>
         <label class="full file-field">Giriş irsaliyesi veya belge görseli<input name="managerAttachment" type="file" accept="image/jpeg,image/png,image/webp"><small>İsteğe bağlı. Fotoğraf sıkıştırılarak teslimat kaydında saklanır.</small></label>
         <label class="full">Yönetici notu<textarea name="managerNote" rows="3" maxlength="1000" placeholder="Teslimatla ilgili açıklama veya kontrol notu..."></textarea></label>
       </div><p class="access-error hidden" id="deliveryCreateError" role="alert"></p></div>
