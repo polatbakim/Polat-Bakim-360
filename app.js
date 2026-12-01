@@ -718,8 +718,8 @@ async function initializeCloud(){
   const api=window.PolatBakimCloud;if(!api)return;api.onStatus(renderCloudStatus);renderCloudStatus({status:'initializing'});await api.init();renderCloudStatus();
   const info=api.getInfo();
   if(PRODUCTION_MODE){
-    if(!api.configured){renderCloudStatus({status:'error',message:'Supabase proje URL ve publishable key ayarlanmamış.'});return}
-    if(!info.connected)return;
+    if(!api.configured){renderCloudStatus({status:'error',message:'Supabase proje URL ve publishable key ayarlanmamış.'});finishAccessRestore(preferredAccessRole);return}
+    if(!info.connected){finishAccessRestore(preferredAccessRole);return}
     try{
       const profile=info.profile;
       if(profile.must_change_password){showFirstPasswordSetup(profile);return}
@@ -2019,15 +2019,18 @@ function updateSidebarSession(user,role){
 function showAccessChoice(){
   selectedAccessRole='';$('#accessRoleChoice').classList.remove('hidden');$('#accessLoginForm').classList.add('hidden');$('#firstPasswordForm').classList.add('hidden');$('#firstPasswordForm').reset();$('#accessError').classList.add('hidden');$('#accessLoginForm').reset()
 }
+function finishAccessRestore(preferredRole=''){
+  document.body.classList.remove('access-restoring');document.body.classList.add('access-locked');if(preferredRole)showAccessRole(preferredRole);else showAccessChoice()
+}
 function showAccessRole(role){
   selectedAccessRole=role;const operator=role==='operator',form=$('#accessLoginForm');form.elements.role.value=role;$('#accessUserSelect').placeholder=operator?'Operatör e-posta adresi':'Yönetici e-posta adresi';$('#accessRoleIcon').textContent=operator?'✓':'◆';$('#accessRoleTitle').textContent=operator?'Operatör':'Yönetici';$('#accessRoleChoice').classList.add('hidden');$('#firstPasswordForm').classList.add('hidden');form.classList.remove('hidden');$('#accessError').classList.add('hidden');form.elements.password.value='';setTimeout(()=>$('#accessUserSelect').focus(),30)
 }
 function showFirstPasswordSetup(profile){
   if(!PRODUCTION_MODE)return;
-  accessRole='';selectedAccessRole=profile.manager_access?'manager':'operator';document.body.classList.add('access-locked');$('#accessRoleChoice').classList.add('hidden');$('#accessLoginForm').classList.add('hidden');$('#accessLoginForm').reset();const form=$('#firstPasswordForm');form.reset();$('#firstPasswordUserName').textContent=profile.full_name||profile.email||'Kullanıcı';$('#firstPasswordError').classList.add('hidden');form.classList.remove('hidden');setTimeout(()=>form.elements.currentPassword.focus(),30)
+  accessRole='';selectedAccessRole=profile.manager_access?'manager':'operator';document.body.classList.remove('access-restoring');document.body.classList.add('access-locked');$('#accessRoleChoice').classList.add('hidden');$('#accessLoginForm').classList.add('hidden');$('#accessLoginForm').reset();const form=$('#firstPasswordForm');form.reset();$('#firstPasswordUserName').textContent=profile.full_name||profile.email||'Kullanıcı';$('#firstPasswordError').classList.add('hidden');form.classList.remove('hidden');setTimeout(()=>form.elements.currentPassword.focus(),30)
 }
 function unlockAccess(role,user){
-  accessRole=role;sessionStorage.setItem(ACCESS_ROLE_SESSION_KEY,role);document.body.classList.remove('access-locked');document.body.classList.toggle('manager-mode',role==='manager');updateSidebarSession(user,role);syncDeletePermissionClasses();renderFailureOptionCatalog();
+  accessRole=role;sessionStorage.setItem(ACCESS_ROLE_SESSION_KEY,role);document.body.classList.remove('access-locked','access-restoring');document.body.classList.toggle('manager-mode',role==='manager');updateSidebarSession(user,role);syncDeletePermissionClasses();renderFailureOptionCatalog();
   if(role==='operator'){syncOperatorMode(true);switchView('operator');renderOperator();checkNewOperatorAssignments();const requestedOrder=accessParams.get('order');if(requestedOrder&&state.orders.some(order=>order.id===requestedOrder&&operatorCanSeeOrder(order,operatorTechId)))setTimeout(()=>showOrder(requestedOrder),80)}else{const requested=accessParams.get('view');syncOperatorMode(false);switchView(requested&&$(`#${requested}View`)&&canViewPage(requested)?requested:firstAllowedManagerPage());renderManager()}
   renderNotifications();
 }
@@ -2057,10 +2060,10 @@ async function lockAccess(preferredRole=''){
   closeOperatorPortalMenu();
   if(PRODUCTION_MODE||window.PolatBakimCloud?.getInfo?.().profile?.role==='operator')try{await window.PolatBakimCloud.signOut()}catch{}
   if(PRODUCTION_MODE){state=emptyProductionState();productionProfiles=[];operatorOrderBaseline=new Map();renderAll()}
-  accessRole='';selectedAccessRole='';operatorTechId='';adminOperatorTechId='';operatorStatus='';currentApproverId='';sessionStorage.removeItem(ACCESS_ROLE_SESSION_KEY);sessionStorage.removeItem(OPERATOR_SESSION_KEY);sessionStorage.removeItem(ADMIN_OPERATOR_SESSION_KEY);sessionStorage.removeItem(MANAGER_SESSION_KEY);syncOperatorMode(false);document.body.classList.remove('manager-mode');syncMachineTransferControls();$$('.modal-backdrop').forEach(modal=>modal.classList.add('hidden'));document.body.classList.add('access-locked');renderFailureOptionCatalog();$('#sidebarSessionAvatar').textContent='—';$('#sidebarSessionName').textContent='Oturum';$('#sidebarSessionRole').textContent='Yetki bekleniyor';if(preferredRole)showAccessRole(preferredRole);else showAccessChoice()
+  accessRole='';selectedAccessRole='';operatorTechId='';adminOperatorTechId='';operatorStatus='';currentApproverId='';sessionStorage.removeItem(ACCESS_ROLE_SESSION_KEY);sessionStorage.removeItem(OPERATOR_SESSION_KEY);sessionStorage.removeItem(ADMIN_OPERATOR_SESSION_KEY);sessionStorage.removeItem(MANAGER_SESSION_KEY);syncOperatorMode(false);document.body.classList.remove('manager-mode','access-restoring');syncMachineTransferControls();$$('.modal-backdrop').forEach(modal=>modal.classList.add('hidden'));document.body.classList.add('access-locked');renderFailureOptionCatalog();$('#sidebarSessionAvatar').textContent='—';$('#sidebarSessionName').textContent='Oturum';$('#sidebarSessionRole').textContent='Yetki bekleniyor';if(preferredRole)showAccessRole(preferredRole);else showAccessChoice()
 }
 function initializeAccessGateway(){
-  if(PRODUCTION_MODE){accessRole='';currentApproverId='';operatorTechId='';document.body.classList.add('access-locked');if(preferredAccessRole)showAccessRole(preferredAccessRole);else showAccessChoice();return}
+  if(PRODUCTION_MODE){accessRole='';currentApproverId='';operatorTechId='';document.body.classList.remove('access-locked');document.body.classList.add('access-restoring');return}
   const tech=accessRole==='operator'?operatorLoginUsers().find(item=>item.id===operatorTechId):null,manager=accessRole==='manager'?accessManagers().find(item=>item.id===currentApproverId):null;
   if(tech){unlockAccess('operator',tech);return}if(manager){unlockAccess('manager',manager);return}lockAccess(preferredAccessRole)
 }

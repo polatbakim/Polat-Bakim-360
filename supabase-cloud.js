@@ -1,8 +1,24 @@
 (function(){
   const config=window.POLAT_BAKIM_CONFIG||{};
   const configured=Boolean(config.supabaseUrl&&config.supabasePublishableKey);
-  let client=null,profile=null,version=0,syncReady=false,saveTimer=null,activeSaves=0,subscription=null,initializing=null,pushEnabled=false;
+  let client=null,profile=null,version=0,syncReady=false,saveTimer=null,activeSaves=0,subscription=null,initializing=null,pushEnabled=false,queuedState=null,saveRunning=false,realtimeReceiver=null,deferredRemote=false,lastSyncedState=null;
   const listeners=new Set();
+
+  function cloneJson(value){return value===undefined?undefined:JSON.parse(JSON.stringify(value))}
+  function sameJson(left,right){return JSON.stringify(left)===JSON.stringify(right)}
+  function recordKey(item){if(!item||typeof item!=='object'||Array.isArray(item))return'';for(const key of ['id','technicianId','code'])if(item[key]!==undefined&&item[key]!==null&&String(item[key])!=='')return`${key}:${item[key]}`;return''}
+  function mergeRecordArrays(base,local,remote){
+    const baseMap=new Map(base.map(item=>[recordKey(item),item])),localMap=new Map(local.map(item=>[recordKey(item),item])),remoteMap=new Map(remote.map(item=>[recordKey(item),item])),keys=[...new Set([...baseMap.keys(),...localMap.keys(),...remoteMap.keys()])],result=[];
+    keys.forEach(key=>{const baseHas=baseMap.has(key),localHas=localMap.has(key),remoteHas=remoteMap.has(key),baseItem=baseMap.get(key),localItem=localMap.get(key),remoteItem=remoteMap.get(key);if(!localHas&&baseHas){if(remoteHas&&!sameJson(remoteItem,baseItem))result.push(remoteItem);return}if(!remoteHas&&baseHas){if(localHas&&!sameJson(localItem,baseItem))result.push(localItem);return}if(localHas&&remoteHas)result.push(mergeSnapshotValue(baseItem,localItem,remoteItem));else if(localHas)result.push(localItem);else if(remoteHas)result.push(remoteItem)});return result
+  }
+  function mergeSnapshotValue(base,local,remote){
+    if(sameJson(local,base))return cloneJson(remote);if(sameJson(remote,base))return cloneJson(local);if(sameJson(local,remote))return cloneJson(local);
+    if(Array.isArray(local)&&Array.isArray(remote)){const baseArray=Array.isArray(base)?base:[],keyed=[...baseArray,...local,...remote].every(item=>item&&typeof item==='object'&&!Array.isArray(item)&&recordKey(item));if(keyed)return mergeRecordArrays(baseArray,local,remote);const seen=new Set();return[...local,...remote].filter(item=>{const key=JSON.stringify(item);if(seen.has(key))return false;seen.add(key);return true}).map(cloneJson)}
+    if(local&&remote&&typeof local==='object'&&typeof remote==='object'&&!Array.isArray(local)&&!Array.isArray(remote)){const source=base&&typeof base==='object'&&!Array.isArray(base)?base:{},result={};new Set([...Object.keys(source),...Object.keys(local),...Object.keys(remote)]).forEach(key=>{const merged=mergeSnapshotValue(source[key],local[key],remote[key]);if(merged!==undefined)result[key]=merged});return result}
+    return cloneJson(local)
+  }
+  function hasPendingWrites(){return Boolean(saveTimer||saveRunning||activeSaves>0||queuedState)}
+  function isSnapshotConflict(error){return /SNAPSHOT_CONFLICT/i.test(String(error?.message||error||''))}
 
   function emit(status,detail={}){
     const payload={status,configured,profile,version,...detail};
@@ -159,13 +175,13 @@
     emit('syncing');
     const {data,error}=await client.from('app_snapshots').select('payload,version,updated_at').eq('id',config.workspaceId||'polat-bakim-main').maybeSingle();
     if(error)throw error;if(!data){version=0;syncReady=true;emit('empty');return null}
-    version=Number(data.version||0);syncReady=true;emit('synced',{updatedAt:data.updated_at});return data.payload
+    version=Number(data.version||0);syncReady=true;lastSyncedState=cloneJson(data.payload);emit('synced',{updatedAt:data.updated_at});return data.payload
   }
   async function pushState(payload,expectedVersion=version){
     await init();if(!client||!profile?.manager_access)return null;
-    emit('syncing');
-    const {data,error}=await client.rpc('save_app_snapshot',{p_id:config.workspaceId||'polat-bakim-main',p_payload:payload,p_expected_version:expectedVersion});
-    if(error)throw error;version=Number(data?.version??data?.[0]?.version??version+1);syncReady=true;emit('synced',{updatedAt:new Date().toISOString()});return data
+    const snapshot=cloneJson(payload);emit('syncing');
+    const {data,error}=await client.rpc('save_app_snapshot',{p_id:config.workspaceId||'polat-bakim-main',p_payload:snapshot,p_expected_version:expectedVersion});
+    if(error)throw error;version=Number(data?.version??data?.[0]?.version??version+1);syncReady=true;lastSyncedState=snapshot;emit('synced',{updatedAt:new Date().toISOString()});return data
   }
   async function checkLegacyLaborImportGuard(){
     await init();if(!client||!profile?.is_admin||!profile?.manager_access)return false;
@@ -194,35 +210,50 @@
     const [{data,error},{data:eventRow,error:eventError}]=await Promise.all([client.rpc('get_operator_snapshot',{p_id:workspace}),client.from('app_sync_events').select('version,updated_at').eq('id',workspace).maybeSingle()]);
     if(error)throw error;if(eventError)throw eventError;version=Number(eventRow?.version||0);syncReady=true;emit('synced',{updatedAt:eventRow?.updated_at});return data
   }
+  function beginTrackedWrite(){activeSaves++}
+  function endTrackedWrite(){activeSaves=Math.max(0,activeSaves-1);if(!hasPendingWrites()&&deferredRemote)setTimeout(refreshDeferredRemote,0)}
   async function pushOperatorOrder(order){
-    if(!client||!profile?.operator_access||!order?.id)return null;emit('syncing');
-    const {data,error}=await client.rpc('update_operator_order',{p_id:config.workspaceId||'polat-bakim-main',p_order_id:order.id,p_patch:order});
-    if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data
+    if(!client||!profile?.operator_access||!order?.id)return null;beginTrackedWrite();emit('syncing');
+    try{const {data,error}=await client.rpc('update_operator_order',{p_id:config.workspaceId||'polat-bakim-main',p_order_id:order.id,p_patch:cloneJson(order)});if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data}finally{endTrackedWrite()}
   }
   async function pushOperatorLeaveRequest(request){
-    if(!client||!profile?.operator_access||!request?.id)return null;emit('syncing');
-    const {data,error}=await client.rpc('create_operator_leave_request',{p_id:config.workspaceId||'polat-bakim-main',p_request:request});
-    if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data
+    if(!client||!profile?.operator_access||!request?.id)return null;beginTrackedWrite();emit('syncing');
+    try{const {data,error}=await client.rpc('create_operator_leave_request',{p_id:config.workspaceId||'polat-bakim-main',p_request:cloneJson(request)});if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data}finally{endTrackedWrite()}
   }
   async function pushOperatorDeliveryReceipt(deliveryId,receipt){
-    if(!client||!profile?.operator_access||!deliveryId||!receipt)return null;emit('syncing');
-    const {data,error}=await client.rpc('complete_operator_delivery',{p_id:config.workspaceId||'polat-bakim-main',p_delivery_id:deliveryId,p_receipt:receipt});
-    if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data
+    if(!client||!profile?.operator_access||!deliveryId||!receipt)return null;beginTrackedWrite();emit('syncing');
+    try{const {data,error}=await client.rpc('complete_operator_delivery',{p_id:config.workspaceId||'polat-bakim-main',p_delivery_id:deliveryId,p_receipt:cloneJson(receipt)});if(error)throw error;version=Number(data||version+1);emit('synced',{updatedAt:new Date().toISOString()});return data}finally{endTrackedWrite()}
   }
   function queueState(payload){
     if(!configured||config.syncEnabled===false||!profile?.manager_access||!syncReady)return;
-    clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;activeSaves++;pushState(payload).catch(error=>emit('error',{message:error.message})).finally(()=>{activeSaves--})},900)
+    const snapshot=cloneJson(payload);if(queuedState)queuedState.payload=snapshot;else queuedState={payload:snapshot,base:cloneJson(lastSyncedState)};clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;flushStateQueue()},900)
+  }
+  async function flushStateQueue(){
+    if(saveRunning||!queuedState)return;saveRunning=true;const job=queuedState;queuedState=null;beginTrackedWrite();let savedPayload=job.payload,failed=false;
+    try{
+      if(job.base&&lastSyncedState&&!sameJson(job.base,lastSyncedState))savedPayload=mergeSnapshotValue(job.base,savedPayload,lastSyncedState);
+      try{await pushState(savedPayload)}catch(error){if(!isSnapshotConflict(error))throw error;const conflictBase=job.base,remote=await pullState();savedPayload=mergeSnapshotValue(conflictBase,savedPayload,remote||{});await pushState(savedPayload)}
+    }catch(error){failed=true;if(queuedState)queuedState.base=job.base;else queuedState={payload:savedPayload,base:job.base};emit('error',{message:`Kayıt buluta aktarılamadı; otomatik olarak yeniden denenecek. ${error.message||error}`})}
+    finally{endTrackedWrite();saveRunning=false}
+    if(failed){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;flushStateQueue()},3000);return}
+    if(queuedState){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;flushStateQueue()},100);return}
+    if(realtimeReceiver)realtimeReceiver(cloneJson(savedPayload));if(deferredRemote)setTimeout(refreshDeferredRemote,0)
+  }
+  async function refreshDeferredRemote(){
+    if(!deferredRemote||hasPendingWrites()||!realtimeReceiver)return;deferredRemote=false;
+    try{const remote=profile?.manager_access?await pullState():await pullOperatorState();if(remote)realtimeReceiver(remote)}catch(error){emit('error',{message:error.message})}
   }
   async function startRealtime(onRemote){
-    if(!client||!profile)return;stopRealtime();
+    if(!client||!profile)return;stopRealtime();realtimeReceiver=onRemote;
     subscription=client.channel('polat-bakim-sync').on('postgres_changes',{event:'*',schema:'public',table:'app_sync_events',filter:`id=eq.${config.workspaceId||'polat-bakim-main'}`},async payload=>{
       const next=payload.new;if(Number(next?.version||0)<=version)return;
-      try{const remote=profile?.manager_access?await pullState():await pullOperatorState();if(remote)onRemote?.(remote);emit('synced',{updatedAt:next.updated_at,remote:true})}catch(error){emit('error',{message:error.message})}
+      if(hasPendingWrites()){deferredRemote=true;return}
+      try{const remote=profile?.manager_access?await pullState():await pullOperatorState();if(remote)realtimeReceiver?.(remote);emit('synced',{updatedAt:next.updated_at,remote:true})}catch(error){emit('error',{message:error.message})}
     }).subscribe()
   }
-  function stopRealtime(){if(client&&subscription)client.removeChannel(subscription);subscription=null}
+  function stopRealtime(){if(client&&subscription)client.removeChannel(subscription);subscription=null;realtimeReceiver=null;deferredRemote=false}
   function onStatus(fn){listeners.add(fn);return()=>listeners.delete(fn)}
-  function getInfo(){return{configured,connected:Boolean(client&&profile),profile,version,syncReady,pendingSave:Boolean(saveTimer)||activeSaves>0,pushConfigured:Boolean(config.pushVapidPublicKey),pushEnabled}}
+  function getInfo(){return{configured,connected:Boolean(client&&profile),profile,version,syncReady,pendingSave:hasPendingWrites(),pushConfigured:Boolean(config.pushVapidPublicKey),pushEnabled}}
 
   window.PolatBakimCloud={configured,init,signIn,signInOperator,signInOperatorEmail,listProfiles,manageUser,changeOwnPassword,uploadLayout,downloadLayout,deleteLayout,enableWebPush,disableWebPush,listOwnPushEvents,signOut,pullState,pullOperatorState,pushState,checkLegacyLaborImportGuard,checkOperatorCrewGuard,checkOperatorSharedCompletionGuard,checkOperatorIndividualLaborGuard,pushOperatorOrder,pushOperatorLeaveRequest,pushOperatorDeliveryReceipt,queueState,startRealtime,onStatus,getInfo};
 })();

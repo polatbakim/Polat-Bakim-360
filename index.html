@@ -8,14 +8,15 @@
   <meta name="theme-color" content="#0b8174">
   <link rel="icon" type="image/svg+xml" href="icons/polat-bakim.svg?v=20261001">
   <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="styles.css?v=20261201-asakai-filter-v63">
+<link rel="stylesheet" href="styles.css?v=20261201-sync-session-v64">
   <link rel="stylesheet" href="fault-catalog.css?v=20260929-time-save">
   <link rel="stylesheet" href="completion-time.css?v=20261002-mobile-correction">
   <link rel="stylesheet" href="avatar-alignment.css?v=20260929-avatar-center">
 </head>
-<body class="access-locked">
+<body class="access-restoring">
   <section class="access-gateway" id="accessGateway" aria-labelledby="accessGatewayTitle">
     <div class="access-gateway-card">
+      <div class="access-restore-status" id="accessRestoreStatus" role="status" aria-live="polite"><span class="access-restore-spinner" aria-hidden="true"></span><div><small>POLAT BAKIM 360</small><strong>Oturumunuz açılıyor</strong><p>Bu cihazdaki güvenli oturum kontrol ediliyor…</p></div></div>
       <header><div class="access-brand-mark">P</div><div><small>POLAT BAKIM 360</small><h1 id="accessGatewayTitle">Programa Giriş</h1><p>Yetkinizi seçin ve kişisel şifrenizle devam edin.</p></div></header>
       <div class="access-role-choice" id="accessRoleChoice"><button type="button" data-access-role="operator"><span>✓</span><strong>Operatörüm</strong><small>Yalnızca bana atanan iş emirleri</small></button><button type="button" data-access-role="manager"><span>◆</span><strong>Yöneticiyim</strong><small>İş emirleri, maliyet, stok ve raporlar</small></button></div>
       <form class="access-login-form hidden" id="accessLoginForm">
@@ -802,10 +803,10 @@
 
   <div class="toast hidden" id="toast"><span>✓</span><p></p></div>
   <script src="supabase-config.js"></script>
-<script src="supabase-cloud.js?v=20261130-delivery-flow-v58"></script>
+<script src="supabase-cloud.js?v=20261201-sync-session-v64"></script>
   <script src="vendor/qrcode.min.js"></script>
   <script src="vendor/xlsx.full.min.js"></script>
-<script src="app.js?v=20261201-asakai-filter-v63"></script>
+<script src="app.js?v=20261201-sync-session-v64"></script>
   <script src="machine-import.js?v=20260930-machine-import-v1"></script>
   <script src="legacy-labor-import.js?v=20261009-legacy-wait-v2"></script>
 </body>
