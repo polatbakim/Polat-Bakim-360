@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b8174">
   <link rel="icon" type="image/svg+xml" href="icons/polat-bakim.svg?v=20261001">
   <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="styles.css?v=20261201-sync-session-v64">
+<link rel="stylesheet" href="styles.css?v=20261207-leave-sync-v69">
   <link rel="stylesheet" href="fault-catalog.css?v=20260929-time-save">
   <link rel="stylesheet" href="completion-time.css?v=20261002-mobile-correction">
   <link rel="stylesheet" href="avatar-alignment.css?v=20260929-avatar-center">
@@ -534,7 +534,7 @@
   <div class="modal-backdrop hidden" id="leaveRequestModal" role="dialog" aria-modal="true" aria-labelledby="leaveRequestModalTitle">
     <form class="modal small-modal" id="leaveRequestForm">
       <div class="modal-head"><div><span class="modal-eyebrow">İZİN YÖNETİMİ</span><h2 id="leaveRequestModalTitle">İzin Talebi Oluştur</h2><p id="leaveRequestModalDescription">İşe gelinmeyecek ilk günü ve işe dönüş tarihini seçin.</p></div><button type="button" class="icon-btn leave-request-close" aria-label="Kapat">×</button></div>
-      <input type="hidden" name="entryMode"><div class="form-section"><div class="form-grid">
+      <input type="hidden" name="entryMode"><input type="hidden" name="requestId"><div class="form-section"><div class="form-grid">
         <label class="full" id="leaveRequestTechnicianField">Personel<select name="technicianId"></select></label>
         <label class="full">İzin türü<select name="leaveType" required><option>Yıllık İzin</option><option>Ücretli İzin</option><option>Ücretsiz İzin</option><option>Ölüm İzni</option><option>Doğum İzni</option><option>Evlenme İzni</option></select></label>
         <label><span id="leaveStartLabel">İzin başlangıç tarihi</span><input name="startDate" type="date" required><span class="subtext" id="leaveStartHint">İşe gelinmeyecek ilk gün</span></label><label><span id="leaveEndLabel">İşe dönüş tarihi</span><input name="endDate" type="date" required><span class="subtext" id="leaveEndHint">İşe yeniden başlanacak gün</span></label>
@@ -803,10 +803,10 @@
 
   <div class="toast hidden" id="toast"><span>✓</span><p></p></div>
   <script src="supabase-config.js"></script>
-<script src="supabase-cloud.js?v=20261201-sync-session-v64"></script>
+<script src="supabase-cloud.js?v=20261207-leave-sync-v69"></script>
   <script src="vendor/qrcode.min.js"></script>
   <script src="vendor/xlsx.full.min.js"></script>
-<script src="app.js?v=20261203-follow-up-close-v67"></script>
+<script src="app.js?v=20261207-leave-sync-v69"></script>
   <script src="machine-import.js?v=20260930-machine-import-v1"></script>
   <script src="legacy-labor-import.js?v=20261009-legacy-wait-v2"></script>
 </body>

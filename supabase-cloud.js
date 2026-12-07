@@ -241,14 +241,14 @@
   }
   async function refreshDeferredRemote(){
     if(!deferredRemote||hasPendingWrites()||!realtimeReceiver)return;deferredRemote=false;
-    try{const remote=profile?.manager_access?await pullState():await pullOperatorState();if(remote)realtimeReceiver(remote)}catch(error){emit('error',{message:error.message})}
+    try{const remote=profile?.manager_access?await pullState():await pullOperatorState();if(hasPendingWrites()){deferredRemote=true;return}if(remote)realtimeReceiver(remote)}catch(error){emit('error',{message:error.message})}
   }
   async function startRealtime(onRemote){
     if(!client||!profile)return;stopRealtime();realtimeReceiver=onRemote;
     subscription=client.channel('polat-bakim-sync').on('postgres_changes',{event:'*',schema:'public',table:'app_sync_events',filter:`id=eq.${config.workspaceId||'polat-bakim-main'}`},async payload=>{
       const next=payload.new;if(Number(next?.version||0)<=version)return;
       if(hasPendingWrites()){deferredRemote=true;return}
-      try{const remote=profile?.manager_access?await pullState():await pullOperatorState();if(remote)realtimeReceiver?.(remote);emit('synced',{updatedAt:next.updated_at,remote:true})}catch(error){emit('error',{message:error.message})}
+      try{const remote=profile?.manager_access?await pullState():await pullOperatorState();if(hasPendingWrites()){deferredRemote=true;return}if(remote)realtimeReceiver?.(remote);emit('synced',{updatedAt:next.updated_at,remote:true})}catch(error){emit('error',{message:error.message})}
     }).subscribe()
   }
   function stopRealtime(){if(client&&subscription)client.removeChannel(subscription);subscription=null;realtimeReceiver=null;deferredRemote=false}
