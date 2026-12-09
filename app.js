@@ -218,7 +218,7 @@ function operatorHasStarted(order,id){
   // Eski kayıtlarda kişi bazlı başlangıç listesi boş kalmış olabilir.
   return !!order.startTime&&!started.length&&!Object.values(startedAt).some(Boolean)&&!confirmations.length&&String(order.technicianId)===workerId
 }
-function operatorCanStart(order,id){if(!operatorCanSeeOrder(order,id)||order.managerCorrectionPending||order.operatorCorrectionPending||!['Atandı','Devam Ediyor','Beklemede'].includes(order.status))return false;const clock=operatorClock(order,id);if(clock)return clock.state==='waiting'||!clock.start;if(order.status==='Beklemede')return operatorHasStarted(order,id)||orderAssignedToTechnician(order,id);return !operatorHasStarted(order,id)}
+function operatorCanStart(order,id){if(!operatorCanSeeOrder(order,id)||order.managerCorrectionPending||order.operatorCorrectionPending||!['Atandı','Devam Ediyor','Beklemede'].includes(order.status))return false;const clock=operatorClock(order,id);if(clock)return clock.state==='waiting'||!clock.start;if(order.status==='Beklemede')return operatorHasStarted(order,id)||orderAssignedToTechnician(order,id);if(!operatorHasStarted(order,id))return true;return order.status==='Atandı'&&!order.completionTime}
 function assignmentFromForm(form){const mode=form.get('assignmentMode')==='all'?'all':'selected',first=String(form.get('technicianId')||''),second=String(form.get('secondTechnicianId')||'');if(mode==='selected'&&(!first||(second&&second===first)))return null;return {assignmentMode:mode,technicianId:mode==='all'?'':first,assignedTechnicians:mode==='all'?[]:[first,second].filter(Boolean),additionalTechnicians:mode==='all'?[]:[second].filter(Boolean),claimedTechnicians:[],startedTechnicians:[]}}
 function syncAssignmentFields(form){const all=form.elements.assignmentMode?.value==='all';['technicianId','secondTechnicianId'].forEach(name=>{const field=form.elements[name];if(!field)return;field.disabled=all;field.closest('label')?.classList.toggle('hidden',all)});if(form.elements.technicianId)form.elements.technicianId.required=!all}
 const approverById = id => (state.approvers||[]).find(x=>x.id===id) || DEFAULT_APPROVERS.find(x=>x.id===id) || null;
@@ -1249,23 +1249,32 @@ async function addOperatorPerson(orderId,technicianId){
 }
 async function startOperatorOrder(id,safetyConfirmation={}){
   const workerId=operatorActionTechnicianId(),o=state.orders.find(x=>x.id===id);if(!workerId||!o||!operatorCanStart(o,workerId))return;
+  const productionOperator=PRODUCTION_MODE&&!adminOperatorControlActive(),cloud=window.PolatBakimCloud;
+  if(productionOperator){
+    if(!cloud?.getInfo?.().connected){toast('Supabase bağlantısı yok; iş başlatılamadı.');return}
+    if(typeof cloud.pushOperatorOrder!=='function'||typeof cloud.pullOperatorState!=='function'){toast('Tarayıcıda eski uygulama dosyası açık. Uygulamayı tamamen kapatıp yeniden açın.');return}
+    if(!await cloud.checkOperatorIndividualLaborGuard?.()){toast('İşe başlama güvenli biçimde kaydedilemedi. Güncel supabase/open-work-orders.sql dosyasını SQL Editor’da çalıştırın.');return}
+  }
   const previousOrder=JSON.parse(JSON.stringify(o));
   const now=currentLocalDateTime(),wasWaiting=operatorIsWaiting(o,workerId),previous=o.status,operator=techById(workerId),previousStart=o.startedAtByTechnician?.[workerId]||(String(workerId)===String(o.technicianId)?o.startTime:'')||now;if(o.assignmentMode==='all'&&!orderAssignedToTechnician(o,workerId)){o.claimedTechnicians||=[];if(o.claimedTechnicians.length>=2)return;o.claimedTechnicians.push(workerId);if(!o.technicianId)o.technicianId=workerId;else if(!o.additionalTechnicians?.includes(workerId))o.additionalTechnicians=[...(o.additionalTechnicians||[]),workerId]}o.startedTechnicians=[...new Set([...(o.startedTechnicians||[]),workerId])];o.startedAtByTechnician||={};o.startedAtByTechnician[workerId]||=now;o.pauseHistory||=[];o.operatorWorkByTechnician||={};const clock=o.operatorWorkByTechnician[workerId]||{start:previousStart,pauses:[]};clock.start||=previousStart;clock.pauses||=[];const ownPause=[...clock.pauses].reverse().find(pause=>!pause.end);if(ownPause){ownPause.end=now;ownPause.minutes=minutesBetween(ownPause.start,now)}clock.state='active';o.operatorWorkByTechnician[workerId]=clock;o.status='Devam Ediyor';o.startTime||=now;o.safetyConfirmations||=[];const safety={...safetyConfirmation,technicianId:workerId,technicianName:operator.name,confirmedAt:now,...(adminOperatorControlActive()?{adminOverrideBy:currentManager()?.name||'Admin Yönetici'}:{})};o.safetyConfirmations.push(safety);o.lastSafetyConfirmation=safety;
   if(wasWaiting){const pause=[...o.pauseHistory].reverse().find(p=>!p.end&&(!p.technicianId||String(p.technicianId)===String(workerId)));if(pause){pause.end=now;pause.minutes=minutesBetween(pause.start,pause.end);if(String(workerId)===String(o.technicianId)){o.pauseEnd=now;o.lastWaitingReason=pause.reason||o.waitingReason||''}}const legacyResume=o.legacyLaborImport&&!pause;appendOrderEvent(o,'resumed','İşe devam edildi',{detail:legacyResume?'Güvenlik teyidi alındı · Eski Excel beklemesi kaynak kayıtta kaldı; canlı işçilik süresine eklenmedi.':`Güvenlik teyidi alındı · Ara süresi ${formatMinutesLabel(pause?.minutes||0)}${pause?.reason?` · ${pause.reason}`:''}`,statusFrom:previous,statusTo:o.status,timestamp:now,metadata:{safety}});addActivity(legacyResume?`${o.id} için eski Excel beklemesinden sonra yeni çalışma başladı.`:`${o.id} için güvenlik teyidiyle işe devam edildi; ara süresi ${formatMinutesLabel(pause?.minutes||0)} olarak kaydedildi${pause?.reason?` (${pause.reason})`:''}.`);o.waitingReason=''}
   else{appendOrderEvent(o,'started','İşe başlandı',{detail:`${operator.name} güvenlik kontrollerini teyit ederek iş emrini başlattı.${safety.note?` Not: ${safety.note}`:''}`,statusFrom:previous,statusTo:o.status,timestamp:now,metadata:{safety}});addActivity(`${o.id} için ${operator.name} güvenlik kontrollerini teyit ederek işe başladı.`)}
   o.updatedAt=now;
   const successMessage=wasWaiting?'Güvenlik teyidi alındı, işe devam edildi.':'Güvenlik teyidi alındı ve iş başlatıldı.';
-  if(!PRODUCTION_MODE||adminOperatorControlActive()){saveState();toast(successMessage);return}
-  const cloud=window.PolatBakimCloud;
+  if(!productionOperator){saveState();toast(successMessage);return}
   const restorePrevious=()=>{const index=state.orders.findIndex(item=>item.id===id);if(index>=0&&state.orders[index]===o)state.orders[index]=previousOrder;renderAll()};
-  if(!cloud?.getInfo?.().connected){restorePrevious();toast('Supabase bağlantısı yok; iş başlatılamadı.');return}
   renderAll();
-  try{await cloud.pushOperatorOrder(o)}catch(error){
-    try{const remote=await cloud.pullOperatorState();if(remote)applyCloudState(remote);else restorePrevious()}catch{restorePrevious()}
-    renderCloudStatus({status:'error',message:error.message});toast('İş başlatılamadı: '+error.message);return
+  let remote=null;
+  try{
+    await operatorRequestWithTimeout(cloud.pushOperatorOrder(o),'İşe başlama kaydı 15 saniye içinde Supabase’e gönderilemedi.');
+    remote=await operatorRequestWithTimeout(cloud.pullOperatorState(),'İşe başlama kaydı gönderildi ancak 15 saniye içinde doğrulanamadı.');
+    const saved=remote?.orders?.find(item=>item.id===id),savedClock=saved?.operatorWorkByTechnician?.[workerId],started=(saved?.startedTechnicians||[]).map(String);
+    if(!saved||saved.status!=='Devam Ediyor'||!savedClock?.start||savedClock.finish||savedClock.state!=='active'||!saved?.startedAtByTechnician?.[workerId]||!started.includes(String(workerId)))throw new Error('Kişi bazlı işe başlama kaydı Supabase üzerinde doğrulanamadı.');
+    applyCloudState(remote);toast(successMessage+' Kayıt Supabase üzerinde doğrulandı.');
+  }catch(error){
+    if(remote)applyCloudState(remote);else restorePrevious();
+    renderCloudStatus({status:'error',message:error.message});toast('İş başlatılamadı: '+error.message+' Güncel open-work-orders.sql dosyasını kontrol edin.');
   }
-  try{const remote=await cloud.pullOperatorState();if(remote)applyCloudState(remote);else operatorOrderBaseline.set(id,JSON.stringify(o))}catch(error){operatorOrderBaseline.set(id,JSON.stringify(o));renderCloudStatus({status:'error',message:'İş kaydedildi ancak güncel liste alınamadı: '+error.message})}
-  toast(successMessage);
 }
 async function finishOwnOperatorLabor(id,reason='Kendi işçiliğini tamamladı'){
   const order=state.orders.find(item=>item.id===id),workerId=String(operatorActionTechnicianId());if(!order||!(operatorIsWorking(order,workerId)||operatorIsWaiting(order,workerId))||!operatorHasOtherUnfinished(order,workerId))throw new Error('Devam eden başka personel bulunamadı; iş emrini normal tamamlama adımından kapatın.');
