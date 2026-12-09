@@ -538,7 +538,7 @@
         <label class="full" id="leaveRequestTechnicianField">Personel<select name="technicianId"></select></label>
         <label class="full">İzin türü<select name="leaveType" required><option>Yıllık İzin</option><option>Ücretli İzin</option><option>Ücretsiz İzin</option><option>Ölüm İzni</option><option>Doğum İzni</option><option>Evlenme İzni</option></select></label>
         <label><span id="leaveStartLabel">İzin başlangıç tarihi</span><input name="startDate" type="date" required><span class="subtext" id="leaveStartHint">İşe gelinmeyecek ilk gün</span></label><label><span id="leaveEndLabel">İşe dönüş tarihi</span><input name="endDate" type="date" required><span class="subtext" id="leaveEndHint">İşe yeniden başlanacak gün</span></label>
-        <label class="full">Hesaplanan izin iş günü<input name="businessDays" type="number" step="0.5" readonly><span class="subtext">İşe dönüş tarihi izin süresine dahil edilmez.</span></label>
+        <label class="full">Hesaplanan izin günü<input name="businessDays" type="number" step="0.5" readonly><span class="subtext">Başlangıç günü dahildir; işe dönüş tarihi hariçtir. Hafta sonları izin süresine dahildir.</span></label>
         <label class="full">Açıklama<textarea name="note" rows="4" placeholder="İzin talebinizle ilgili açıklama..."></textarea></label>
       </div><div class="leave-balance-preview" id="leaveBalancePreview"></div><p class="access-error hidden" id="leaveRequestError" role="alert"></p></div>
       <div class="modal-actions"><button type="button" class="secondary-btn leave-request-close">Vazgeç</button><button type="submit" class="primary-btn">Talebi Kaydet</button></div>
@@ -806,7 +806,7 @@
 <script src="supabase-cloud.js?v=20261207-leave-sync-v69"></script>
   <script src="vendor/qrcode.min.js"></script>
   <script src="vendor/xlsx.full.min.js"></script>
-<script src="app.js?v=20261208-operator-visibility-v71"></script>
+<script src="app.js?v=20261209-leave-calendar-v72"></script>
   <script src="machine-import.js?v=20260930-machine-import-v1"></script>
   <script src="legacy-labor-import.js?v=20261009-legacy-wait-v2"></script>
 </body>
