@@ -83,7 +83,7 @@ const seedData = {...importedSeedData,source:{...(importedSeedData.source||fallb
 const analyticsSource = window.BAKIM_ANALYTICS_DATA || {};
 
 if(PRODUCTION_MODE){DEFAULT_APPROVERS.length=0;DEFAULT_MATERIALS.length=0;DEFAULT_ASSET_CATEGORIES.length=0;SCADA_DEFAULT_DEPARTMENTS.length=0}
-function emptyProductionState(){return{source:{name:'Supabase',rowCount:0},technicians:[],approvers:[],assets:[],orders:[],materials:[],activities:[],budgetPlans:[],purchaseRecords:[],costImports:[],followUps:[],leaveRequests:[],deliveries:[],monthlyCapacity:{},factoryCalendar:{},maintenanceCards:[],assetContracts:[],assetCategories:[],assetDepartments:typeof DEFAULT_ASSET_DEPARTMENTS==='undefined'?[]:[...DEFAULT_ASSET_DEPARTMENTS],failureOptionAdditions:{},failureOptionRemovals:{},deletedAssetCodes:[],scadaMachines:[],scadaLayouts:{},scadaDepartments:[...SCADA_DEFAULT_DEPARTMENTS],assetStatusResetVersion:ASSET_STATUS_RESET_VERSION,orderResetVersion:ORDER_RESET_VERSION,maintenanceResetVersion:MAINTENANCE_RESET_VERSION,assetPtFilterVersion:ASSET_PT_FILTER_VERSION}}
+function emptyProductionState(){return{source:{name:'Supabase',rowCount:0},technicians:[],approvers:[],assets:[],orders:[],materials:[],activities:[],budgetPlans:[],purchaseRecords:[],costImports:[],followUps:[],leaveRequests:[],deliveries:[],dutyRoster:{},monthlyCapacity:{},factoryCalendar:{},maintenanceCards:[],assetContracts:[],assetCategories:[],assetDepartments:typeof DEFAULT_ASSET_DEPARTMENTS==='undefined'?[]:[...DEFAULT_ASSET_DEPARTMENTS],failureOptionAdditions:{},failureOptionRemovals:{},deletedAssetCodes:[],scadaMachines:[],scadaLayouts:{},scadaDepartments:[...SCADA_DEFAULT_DEPARTMENTS],assetStatusResetVersion:ASSET_STATUS_RESET_VERSION,orderResetVersion:ORDER_RESET_VERSION,maintenanceResetVersion:MAINTENANCE_RESET_VERSION,assetPtFilterVersion:ASSET_PT_FILTER_VERSION}}
 
 let orderResetAppliedAtLoad = false;
 let state = loadState();
@@ -129,6 +129,8 @@ let pendingCostImport = null;
 let followUpOwnerFilter = 'mine';
 let followUpStatusFilter = 'open';
 let followUpSearch = '';
+let dutyRosterMonth = new Date(new Date().getFullYear(),new Date().getMonth(),1);
+let dutyRosterFilter = 'all';
 let analyticsFilters = {from:'',to:'',people:new Set(),search:'',equipment:'',type:'',branch:'',costCenter:'',title:''};
 let activeReportSection = 'tracking';
 let reportFilters = {from:'',to:'',person:'',search:'',assetId:''};
@@ -414,6 +416,7 @@ function loadState(){
       saved.followUps ||= [];
       saved.leaveRequests ||= [];
       saved.deliveries ||= [];
+      saved.dutyRoster ||= {};
       saved.budgetPlans.forEach(plan=>{if(['Malzeme','Dış Hizmet','Diğer'].includes(plan.category))plan.category=COMBINED_PURCHASE_BUDGET});
       saved.monthlyCapacity ||= {};
       saved.factoryCalendar ||= {};
@@ -450,6 +453,7 @@ function loadState(){
   fresh.followUps = [];
   fresh.leaveRequests = [];
   fresh.deliveries = [];
+  fresh.dutyRoster = {};
   fresh.maintenanceCards = [];
   fresh.maintenanceResetVersion = MAINTENANCE_RESET_VERSION;
   fresh.assetContracts = [];
@@ -476,7 +480,7 @@ function loadState(){
   return applyScadaPlacementsTo(fresh);
 }
 function saveState(){
-  if(accessRole!=='operator')syncPurchaseRecordsToOrders(state);
+  if(accessRole!=='operator'){syncPurchaseRecordsToOrders(state);syncDutyLeaveWindows()}
   if(PRODUCTION_MODE){
     const cloud=window.PolatBakimCloud,info=cloud?.getInfo?.();
     if(!info?.connected){toast('Supabase bağlantısı yok. Kayıt kaydedilemedi.');renderCloudStatus({status:'error',message:'Kayıt için Supabase oturumu gerekir.'});return}
@@ -554,6 +558,54 @@ function reviewLeaveRequest(id,status){
 }
 function deleteLeaveRequest(id){
   const manager=currentManager(),request=state.leaveRequests.find(item=>item.id===id);if(!manager||!request)return;const technician=techById(request.technicianId),refund=approvedAnnualLeaveDays(request),message=refund?`${technician.name} için onaylanmış ${formatNumber(refund)} günlük yıllık izin silinsin mi? Düşülen gün bakiyeye geri eklenecek.`:`${technician.name} izin kaydı silinsin mi?`;if(!confirm(message))return;adjustLeaveBalanceForRecordChange(request,null);state.leaveRequests=state.leaveRequests.filter(item=>item.id!==id);addActivity(`${technician.name} izin kaydı silindi${refund?`; ${formatNumber(refund)} gün yıllık izin bakiyesine iade edildi.`:'.'}`);saveState();if(!$('#leaveHistoryModal').classList.contains('hidden'))renderLeaveHistory();toast(refund?`${formatNumber(refund)} gün yıllık izin bakiyesine iade edildi.`:'İzin kaydı silindi.')
+}
+
+const DUTY_ROLES={mechanical:'Mekanik',electrical:'Elektrik'};
+function normalizedDutyPersonName(value){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('tr-TR').replace(/ı/g,'i')}
+function dutyDefaultPersonId(token){const key=normalizedDutyPersonName(token),person=(state.technicians||[]).find(item=>!item.inactive&&normalizedDutyPersonName(item.name).includes(key));return person?.id||''}
+function dutyRosterDefaults(){return{version:1,anchorDate:'2026-10-13',anchorPair:'B',pairs:{A:{mechanicalId:dutyDefaultPersonId('ismet'),electricalId:dutyDefaultPersonId('ugur')},B:{mechanicalId:dutyDefaultPersonId('umut'),electricalId:dutyDefaultPersonId('kaan')}},overrides:[],leaveWindows:[]}}
+function ensureDutyRosterState(){
+  const defaults=dutyRosterDefaults(),roster=state.dutyRoster&&typeof state.dutyRoster==='object'&&!Array.isArray(state.dutyRoster)?state.dutyRoster:(state.dutyRoster={});roster.version=1;roster.anchorDate=/^\d{4}-\d{2}-\d{2}$/.test(roster.anchorDate||'')?roster.anchorDate:defaults.anchorDate;roster.anchorPair=roster.anchorPair==='A'?'A':'B';roster.pairs=roster.pairs&&typeof roster.pairs==='object'?roster.pairs:{};['A','B'].forEach(key=>{roster.pairs[key]=roster.pairs[key]&&typeof roster.pairs[key]==='object'?roster.pairs[key]:{};['mechanicalId','electricalId'].forEach(field=>{if(!roster.pairs[key][field])roster.pairs[key][field]=defaults.pairs[key][field]||''})});roster.overrides=Array.isArray(roster.overrides)?roster.overrides:[];roster.leaveWindows=Array.isArray(roster.leaveWindows)?roster.leaveWindows:[];return roster
+}
+function syncDutyLeaveWindows(){
+  const roster=ensureDutyRosterState(),windows=(state.leaveRequests||[]).filter(item=>item.status==='approved'&&item.technicianId&&item.startDate&&item.endDate).map(item=>({id:item.id,technicianId:String(item.technicianId),startDate:String(item.startDate).slice(0,10),endDate:String(item.endDate).slice(0,10)})).sort((a,b)=>a.startDate.localeCompare(b.startDate)||a.technicianId.localeCompare(b.technicianId));if(JSON.stringify(roster.leaveWindows)!==JSON.stringify(windows))roster.leaveWindows=windows;return roster.leaveWindows
+}
+function dutyLeaveWindows(){const roster=ensureDutyRosterState();return accessRole==='manager'?(state.leaveRequests||[]).filter(item=>item.status==='approved').map(item=>({id:item.id,technicianId:String(item.technicianId),startDate:String(item.startDate||'').slice(0,10),endDate:String(item.endDate||'').slice(0,10)})):roster.leaveWindows}
+function dutyPersonOnLeave(technicianId,dateKey){return Boolean(technicianId)&&dutyLeaveWindows().some(item=>String(item.technicianId)===String(technicianId)&&dateKey>=item.startDate&&dateKey<item.endDate)}
+function dutyRosterDate(value){const key=String(value||'').slice(0,10),match=key.match(/^(\d{4})-(\d{2})-(\d{2})$/);return match?new Date(Number(match[1]),Number(match[2])-1,Number(match[3]),12):null}
+function dutyRotationDate(value){const date=dutyRosterDate(value);if(!date)return null;if(date.getDay()===6)date.setDate(date.getDate()-1);else if(date.getDay()===0)date.setDate(date.getDate()-2);return date}
+function dutyWeekdayDistance(anchorValue,targetValue){const anchor=dutyRosterDate(anchorValue),target=dutyRotationDate(targetValue);if(!anchor||!target)return 0;let distance=0,cursor=new Date(anchor);if(target>=anchor){while(cursor<target){cursor.setDate(cursor.getDate()+1);if(cursor.getDay()!==0&&cursor.getDay()!==6)distance++}}else{while(cursor>target){if(cursor.getDay()!==0&&cursor.getDay()!==6)distance--;cursor.setDate(cursor.getDate()-1)}}return distance}
+function dutyPairKeyForDate(dateKey,roster=ensureDutyRosterState()){return Math.abs(dutyWeekdayDistance(roster.anchorDate,dateKey))%2===0?roster.anchorPair:(roster.anchorPair==='A'?'B':'A')}
+function dutyOverrideFor(dateKey,role){return ensureDutyRosterState().overrides.find(item=>item.date===dateKey&&item.role===role)}
+function dutyAssignmentFor(dateKey,role,pairKey){
+  const roster=ensureDutyRosterState(),primaryId=String(roster.pairs[pairKey]?.[`${role}Id`]||''),primaryOnLeave=dutyPersonOnLeave(primaryId,dateKey),otherPair=pairKey==='A'?'B':'A',suggestedId=String(roster.pairs[otherPair]?.[`${role}Id`]||''),override=dutyOverrideFor(dateKey,role);let effectiveId=primaryId,source='primary';if(primaryOnLeave){const requested=String(override?.substituteTechnicianId||suggestedId||'');if(requested&&requested!==primaryId&&!dutyPersonOnLeave(requested,dateKey)){effectiveId=requested;source=override?'override':'automatic'}else{effectiveId='';source='unresolved'}}return{role,primaryId,primaryOnLeave,effectiveId,source,suggestedId,override}
+}
+function dutyScheduleForDate(dateKey){const pairKey=dutyPairKeyForDate(dateKey),date=dutyRosterDate(dateKey),assignments={mechanical:dutyAssignmentFor(dateKey,'mechanical',pairKey),electrical:dutyAssignmentFor(dateKey,'electrical',pairKey)};return{date:dateKey,dayName:date?date.toLocaleDateString('tr-TR',{weekday:'long'}):'',pairKey,assignments,hasSubstitution:Object.values(assignments).some(item=>['automatic','override'].includes(item.source)),unresolved:Object.values(assignments).some(item=>item.source==='unresolved'),weekend:date?[0,6].includes(date.getDay()):false}}
+function dutyScheduleForMonth(date=dutyRosterMonth){const year=date.getFullYear(),month=date.getMonth(),last=new Date(year,month+1,0).getDate(),rows=[];for(let day=1;day<=last;day++)rows.push(dutyScheduleForDate(localDateKey(new Date(year,month,day,12))));return rows}
+function dutyPairNames(pairKey){const pair=ensureDutyRosterState().pairs[pairKey]||{},mechanical=techById(pair.mechanicalId),electrical=techById(pair.electricalId);return`${mechanical.name||'Mekanik atanmadı'} · ${electrical.name||'Elektrik atanmadı'}`}
+function dutyAssignmentHtml(row,assignment){
+  const primary=techById(assignment.primaryId),effective=techById(assignment.effectiveId),manager=accessRole==='manager',roleLabel=DUTY_ROLES[assignment.role];if(!assignment.primaryId)return`<div class="duty-person unresolved"><small>${roleLabel}</small><strong>Asıl personel atanmadı</strong></div>`;if(!assignment.primaryOnLeave)return`<div class="duty-person"><small>${roleLabel}</small><strong>${escapeHtml(primary.name)}</strong><span>Asıl ekip</span></div>`;const edit=manager?`<button type="button" class="duty-substitute-btn" data-duty-override="${row.date}" data-duty-role="${assignment.role}">Vekili değiştir</button>`:'';if(!assignment.effectiveId)return`<div class="duty-person unresolved"><small>${roleLabel}</small><strong>Vekil bekleniyor</strong><span>Asıl: ${escapeHtml(primary.name)} · İzinli</span>${edit}</div>`;return`<div class="duty-person substitute"><small>${roleLabel}</small><strong>${escapeHtml(effective.name)}</strong><span>Geçici vekil · Asıl: ${escapeHtml(primary.name)} izinli</span>${edit}</div>`
+}
+function dutyRosterRowHtml(row){
+  const date=dutyRosterDate(row.date),today=row.date===localDateKey(new Date()),status=row.unresolved?'Vekil bekleniyor':row.hasSubstitution?'Geçici vekil':'Asıl ekip';return`<article class="duty-roster-row ${row.weekend?'weekend':''} ${today?'today':''} ${row.hasSubstitution?'has-substitute':''} ${row.unresolved?'has-unresolved':''}"><div class="duty-date"><small>${escapeHtml(row.dayName)}</small><strong>${date?date.toLocaleDateString('tr-TR',{day:'2-digit',month:'short'}):row.date}</strong>${today?'<span>Bugün</span>':''}</div><div class="duty-pair"><span>${row.pairKey} EKİBİ</span><strong>${escapeHtml(dutyPairNames(row.pairKey))}</strong></div>${dutyAssignmentHtml(row,row.assignments.mechanical)}${dutyAssignmentHtml(row,row.assignments.electrical)}<div class="duty-row-status ${row.unresolved?'unresolved':row.hasSubstitution?'substitution':'normal'}"><span>${status}</span>${row.hasSubstitution?'<small>Asıl eşleşme korunur</small>':''}</div></article>`
+}
+function dutyTechnicianOptions(selected=''){return'<option value="">Personel seçin</option>'+activeTechnicians().slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'tr')).map(person=>`<option value="${escapeHtml(person.id)}" ${String(person.id)===String(selected)?'selected':''}>${escapeHtml(person.name)} · ${escapeHtml(person.role||'Operatör')}</option>`).join('')}
+function renderDutyRoster(){
+  const roster=ensureDutyRosterState(),manager=accessRole==='manager',operator=accessRole==='operator',actingId=operatorActionTechnicianId();if(manager)syncDutyLeaveWindows();$('#dutyConfigPanel')?.classList.toggle('hidden',!manager);$('#operatorDutyMenuBtn')?.classList.toggle('hidden',!operator);$('#operatorDutyBackBtn')?.classList.toggle('hidden',!operator);if($('#dutyViewDescription'))$('#dutyViewDescription').textContent=operator?'Nöbetlerinizi, ekip arkadaşlarınızı ve izin kaynaklı geçici vekilleri görüntüleyin.':'Sabit nöbet ekiplerini yönetin; onaylı izinlerde aynı branştaki diğer ekip üyesi yalnızca ilgili tarihte geçici vekil olur.';
+  if(manager){const form=$('#dutyConfigForm'),map={pairAMechanical:roster.pairs.A.mechanicalId,pairAElectrical:roster.pairs.A.electricalId,pairBMechanical:roster.pairs.B.mechanicalId,pairBElectrical:roster.pairs.B.electricalId};Object.entries(map).forEach(([name,value])=>{form.elements[name].innerHTML=dutyTechnicianOptions(value);form.elements[name].value=value});form.elements.anchorDate.value=roster.anchorDate;form.elements.anchorPair.value=roster.anchorPair}
+  const monthRows=dutyScheduleForMonth(),todayKey=localDateKey(new Date()),today=dutyScheduleForDate(todayKey),substitutions=monthRows.filter(row=>row.hasSubstitution).length,unresolved=monthRows.filter(row=>row.unresolved).length,nextOwn=actingId?[...monthRows,...Array.from({length:40},(_,index)=>dutyScheduleForDate(localDateKey(new Date(dutyRosterMonth.getFullYear(),dutyRosterMonth.getMonth()+1,index+1,12))))].find(row=>row.date>=todayKey&&Object.values(row.assignments).some(item=>String(item.effectiveId)===String(actingId))):null;
+  $('#dutySummary').innerHTML=`<article class="today"><small>Bugünkü Nöbet</small><strong>${escapeHtml(today.pairKey+' Ekibi')}</strong><p>${escapeHtml(dutyPairNames(today.pairKey))}</p></article><article><small>${operator?'Sıradaki Nöbetim':'Bu Ay'}</small><strong>${operator?(nextOwn?formatDate(nextOwn.date):'Plan yok'):`${monthRows.length} gün`}</strong><p>${operator&&nextOwn?escapeHtml(nextOwn.hasSubstitution?'Geçici görevlendirme dahil':'Asıl ekip planı'):'Gece ve hafta sonu planı'}</p></article><article class="substitution"><small>Geçici Vekilli Nöbet</small><strong>${substitutions}</strong><p>Bu ay, asıl eşleşme değişmeden</p></article><article class="unresolved"><small>Vekil Bekleyen</small><strong>${unresolved}</strong><p>Yönetici görevlendirmesi gereken nöbet</p></article>`;
+  $('#dutyMonthLabel').textContent=dutyRosterMonth.toLocaleDateString('tr-TR',{month:'long',year:'numeric'});$('#dutyRosterFilter').value=dutyRosterFilter;let visible=monthRows;if(dutyRosterFilter==='mine')visible=visible.filter(row=>actingId&&Object.values(row.assignments).some(item=>String(item.primaryId)===String(actingId)||String(item.effectiveId)===String(actingId)));else if(dutyRosterFilter==='substitution')visible=visible.filter(row=>row.hasSubstitution);else if(dutyRosterFilter==='unresolved')visible=visible.filter(row=>row.unresolved);$('#dutyRosterList').innerHTML=visible.length?visible.map(dutyRosterRowHtml).join(''):'<div class="duty-empty"><span>☾</span><strong>Bu filtrede nöbet bulunmuyor</strong><p>Başka bir filtre veya ay seçebilirsiniz.</p></div>'
+}
+function saveDutyConfig(event){
+  event.preventDefault();if(!currentManager())return;const form=event.currentTarget,data=new FormData(form),ids=['pairAMechanical','pairAElectrical','pairBMechanical','pairBElectrical'].map(name=>String(data.get(name)||''));if(ids.some(id=>!id)||new Set(ids).size!==4){toast('Dört nöbet pozisyonu için birbirinden farklı personel seçin.');return}const roster=ensureDutyRosterState();roster.pairs={A:{mechanicalId:ids[0],electricalId:ids[1]},B:{mechanicalId:ids[2],electricalId:ids[3]}};roster.anchorDate=String(data.get('anchorDate'));roster.anchorPair=data.get('anchorPair')==='A'?'A':'B';roster.updatedAt=new Date().toISOString();roster.updatedByName=currentManager().name;addActivity(`Nöbet ekipleri ${currentManager().name} tarafından güncellendi; geçici vekiller asıl eşleşmeleri değiştirmeyecek.`);saveState();toast('Nöbet ekipleri kaydedildi.')
+}
+function openDutyOverrideModal(dateKey,role){
+  if(!currentManager()||!DUTY_ROLES[role])return;const row=dutyScheduleForDate(dateKey),assignment=row.assignments[role];if(!assignment.primaryOnLeave){toast('Bu personelin seçilen tarihte onaylı izni bulunmuyor.');return}const form=$('#dutyOverrideForm'),primary=techById(assignment.primaryId),existing=assignment.override;form.reset();form.elements.date.value=dateKey;form.elements.role.value=role;form.elements.substituteTechnicianId.innerHTML='<option value="">Vekil atanmadı</option>'+activeTechnicians().filter(person=>String(person.id)!==String(assignment.primaryId)).sort((a,b)=>String(a.name).localeCompare(String(b.name),'tr')).map(person=>`<option value="${escapeHtml(person.id)}" ${dutyPersonOnLeave(person.id,dateKey)?'disabled':''}>${escapeHtml(person.name)} · ${escapeHtml(person.role||'Operatör')}${dutyPersonOnLeave(person.id,dateKey)?' · İzinli':''}</option>`).join('');form.elements.substituteTechnicianId.value=String(existing?.substituteTechnicianId||assignment.effectiveId||assignment.suggestedId||'');form.elements.note.value=existing?.note||'';$('#dutyOverrideTitle').textContent=`${formatDate(dateKey)} · ${DUTY_ROLES[role]} Vekili`;$('#dutyOverrideFacts').innerHTML=`<span><small>Asıl personel</small><strong>${escapeHtml(primary.name)}</strong><em>Onaylı izinli</em></span><span><small>Asıl ekip</small><strong>${escapeHtml(row.pairKey+' Ekibi')}</strong><em>${escapeHtml(dutyPairNames(row.pairKey))}</em></span>`;$('#dutyOverrideModal').classList.remove('hidden');setTimeout(()=>form.elements.substituteTechnicianId.focus(),50)
+}
+function closeDutyOverrideModal(){$('#dutyOverrideModal').classList.add('hidden')}
+function saveDutyOverride(event){
+  event.preventDefault();if(!currentManager())return;const form=event.currentTarget,data=new FormData(form),date=String(data.get('date')),role=String(data.get('role')),substituteTechnicianId=String(data.get('substituteTechnicianId')||''),roster=ensureDutyRosterState(),index=roster.overrides.findIndex(item=>item.date===date&&item.role===role);if(index>=0)roster.overrides.splice(index,1);if(substituteTechnicianId)roster.overrides.push({id:`DUTY-${date}-${role}`,date,role,substituteTechnicianId,note:String(data.get('note')||'').trim(),updatedAt:new Date().toISOString(),updatedById:currentManager().id,updatedByName:currentManager().name});addActivity(`${formatDate(date)} ${DUTY_ROLES[role]} nöbet vekili ${substituteTechnicianId?techById(substituteTechnicianId).name:'atanmadı'} olarak güncellendi.`);saveState();closeDutyOverrideModal();toast(substituteTechnicianId?'Geçici nöbet vekili kaydedildi.':'Geçici vekil kaldırıldı.')
 }
 const DELIVERY_QUESTIONS=[['itemMatch','Ürün ve miktar talebe uygun'],['packageIntact','Ambalaj ve koruma sağlam'],['damageFound','Çatlak, kırık veya deformasyon var'],['operationTested','Çalışma testi yapıldı']];
 function deliveryStatusLabel(status){return status==='received'?'Teslim Alındı':'Teslimat Bekleniyor'}
@@ -901,7 +953,7 @@ function renderAll(){
   const leaveRenewed=applyAnnualLeaveRenewals(),linkedFollowUpsSynced=reconcileLinkedFollowUpsWithOrders(state);if((leaveRenewed||linkedFollowUpsSynced)&&PRODUCTION_MODE&&accessRole==='manager')window.PolatBakimCloud?.queueState(state);if(linkedFollowUpsSynced&&!PRODUCTION_MODE)try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state))}catch(e){}
   syncFollowUpOrderNotificationNumbers(state);
   syncDeletePermissionClasses();
-  renderDashboard(); renderAsakai(); renderScada(); renderRequests(); renderOrders(); renderOperator(); renderManager(); renderLeavePanels(); renderDeliveries(); renderPlanned(); renderAssets(); renderMaintenanceCards(); renderStock();renderBudget(); renderTechnicians(); renderAccessManagement(); renderFailureOptionCatalog(); renderReports(); renderAnalytics(); populateSelects(); enhanceSearchableAssetSelects(); updateCounts();renderNotifications();checkNewOperatorAssignments();
+  renderDashboard(); renderAsakai(); renderScada(); renderRequests(); renderOrders(); renderOperator(); renderManager(); renderLeavePanels(); renderDutyRoster(); renderDeliveries(); renderPlanned(); renderAssets(); renderMaintenanceCards(); renderStock();renderBudget(); renderTechnicians(); renderAccessManagement(); renderFailureOptionCatalog(); renderReports(); renderAnalytics(); populateSelects(); enhanceSearchableAssetSelects(); updateCounts();renderNotifications();checkNewOperatorAssignments();
 }
 function updateCounts(){
   const open = state.orders.filter(o=>isWorkOrder(o)&&isActive(o)).length;
@@ -1691,7 +1743,7 @@ function openAccessAccountModal(accountId=''){
   if(!isAdminManager()){toast('Giriş yetkilerini yalnızca Admin Yönetici düzenleyebilir.');return}
   ensureDeliveryDeletePermissionField();
   const account=accountId?accessAccounts().find(item=>item.id===accountId):null;if(accountId&&!account)return;
-  const form=$('#accessAccountForm'),technician=account?.technician,manager=account?.manager;form.reset();form.elements.accountId.value=account?.id||'';form.elements.name.value=technician?.name||manager?.name||'';form.elements.technicianRole.value=technician?.role||'';form.elements.phone.value=technician?.phone||'';form.elements.email.value=technician?.email||manager?.email||'';form.elements.hourlyRate.value=Number(technician?.hourlyRate||0);form.elements.employmentStartDate.value=technician?.employmentStartDate||'';form.elements.leaveBalanceDays.value=Number(technician?.leaveBalanceDays||0);syncAccessLeaveFields(form);form.elements.operatorAccess.checked=!!technician&&!technician.inactive&&technician.loginEnabled!==false;form.elements.managerAccess.checked=!!manager&&manager.active!==false;form.elements.adminAccess.checked=!!manager?.isAdmin;const visiblePages=manager?.isAdmin||!Array.isArray(manager?.visiblePages)?MANAGER_PAGES:manager.visiblePages;MANAGER_PAGES.forEach(page=>{form.elements[`page_${page}`].checked=(visiblePages.includes(page)||(page==='planned'&&visiblePages.includes('maintenanceCards'))||(page==='leave'&&visiblePages.includes('manager'))||(page==='delivery'&&(visiblePages.includes('stock')||visiblePages.includes('manager'))))});syncAccessPageFields(form);DELETE_AREAS.forEach(area=>{form.elements[`delete${area[0].toUpperCase()}${area.slice(1)}`].checked=!!manager?.deletePermissions?.[area]});form.elements.password.required=!account;form.elements.passwordConfirm.required=!account;$('#accessAccountModalTitle').textContent=account?'Giriş Yetkisini Düzenle':'Kullanıcı Ekle';$('#accessPasswordHint').textContent=account?'Boş bırakırsanız mevcut şifre korunur':'Yeni kullanıcı için zorunlu';$('#accessAccountError').classList.add('hidden');$('#deleteAccessAccountBtn').classList.toggle('hidden',!account);$('#accessAccountModal').classList.remove('hidden');setTimeout(()=>form.elements.name.focus(),50)
+  const form=$('#accessAccountForm'),technician=account?.technician,manager=account?.manager;form.reset();form.elements.accountId.value=account?.id||'';form.elements.name.value=technician?.name||manager?.name||'';form.elements.technicianRole.value=technician?.role||'';form.elements.phone.value=technician?.phone||'';form.elements.email.value=technician?.email||manager?.email||'';form.elements.hourlyRate.value=Number(technician?.hourlyRate||0);form.elements.employmentStartDate.value=technician?.employmentStartDate||'';form.elements.leaveBalanceDays.value=Number(technician?.leaveBalanceDays||0);syncAccessLeaveFields(form);form.elements.operatorAccess.checked=!!technician&&!technician.inactive&&technician.loginEnabled!==false;form.elements.managerAccess.checked=!!manager&&manager.active!==false;form.elements.adminAccess.checked=!!manager?.isAdmin;const visiblePages=manager?.isAdmin||!Array.isArray(manager?.visiblePages)?MANAGER_PAGES:manager.visiblePages;MANAGER_PAGES.forEach(page=>{form.elements[`page_${page}`].checked=(visiblePages.includes(page)||(page==='planned'&&visiblePages.includes('maintenanceCards'))||(page==='leave'&&visiblePages.includes('manager'))||(page==='delivery'&&(visiblePages.includes('stock')||visiblePages.includes('manager')))||(page==='duty'&&(visiblePages.includes('operator')||visiblePages.includes('leave'))))});syncAccessPageFields(form);DELETE_AREAS.forEach(area=>{form.elements[`delete${area[0].toUpperCase()}${area.slice(1)}`].checked=!!manager?.deletePermissions?.[area]});form.elements.password.required=!account;form.elements.passwordConfirm.required=!account;$('#accessAccountModalTitle').textContent=account?'Giriş Yetkisini Düzenle':'Kullanıcı Ekle';$('#accessPasswordHint').textContent=account?'Boş bırakırsanız mevcut şifre korunur':'Yeni kullanıcı için zorunlu';$('#accessAccountError').classList.add('hidden');$('#deleteAccessAccountBtn').classList.toggle('hidden',!account);$('#accessAccountModal').classList.remove('hidden');setTimeout(()=>form.elements.name.focus(),50)
 }
 function closeAccessAccountModal(){$('#accessAccountModal').classList.add('hidden')}
 function accessAccountRemovalError(account){
@@ -1998,10 +2050,10 @@ function enhanceSearchableAssetSelects(){
 }
 function switchView(view){
   if(view==='maintenanceCards')view='planned';
-  if(accessRole==='operator'&&!['operator','leave','delivery'].includes(view))view='operator';
+  if(accessRole==='operator'&&!['operator','duty','leave','delivery'].includes(view))view='operator';
   if(accessRole==='manager'&&view!=='noAccess'&&!canViewPage(view)){toast('Bu sayfa için görüntüleme yetkiniz yok.');view=firstAllowedManagerPage()}
   currentView=view;$$('.view').forEach(v=>v.classList.remove('active'));$$('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.view===view));$(`#${view}View`).classList.add('active');
-  const titles={dashboard:'Dashboard',asakai:'Asakai Takip',scada:'Arızalı Duruş SCADA',requests:'İş Talepleri',orders:'İş Emirleri',operator:'Operatör Sayfası',manager:'Yönetici Onayları',leave:'İzin Yönetimi',delivery:'Malzeme Teslimatları',planned:'Planlı Bakım',assets:'Makine Bakım Kartları',maintenanceCards:'Bakım Kartları',stock:'Malzeme & Stok',budget:'Bütçe & Satın Alma',technicians:'Personel Yönetimi',access:'Giriş Yetkileri',analytics:'Esnek Analiz',reports:'Raporlar & Analiz',noAccess:'Erişim Yok'};$('#pageTitle').textContent=titles[view];$('#breadcrumbText').textContent=titles[view];setMobileMenuOpen(false);window.scrollTo({top:0,behavior:'smooth'});
+  const titles={dashboard:'Dashboard',asakai:'Asakai Takip',scada:'Arızalı Duruş SCADA',requests:'İş Talepleri',orders:'İş Emirleri',operator:'Operatör Sayfası',duty:'Nöbet Planı',manager:'Yönetici Onayları',leave:'İzin Yönetimi',delivery:'Malzeme Teslimatları',planned:'Planlı Bakım',assets:'Makine Bakım Kartları',maintenanceCards:'Bakım Kartları',stock:'Malzeme & Stok',budget:'Bütçe & Satın Alma',technicians:'Personel Yönetimi',access:'Giriş Yetkileri',analytics:'Esnek Analiz',reports:'Raporlar & Analiz',noAccess:'Erişim Yok'};$('#pageTitle').textContent=titles[view];$('#breadcrumbText').textContent=titles[view];setMobileMenuOpen(false);window.scrollTo({top:0,behavior:'smooth'});
   if(view==='operator'&&accessRole==='manager')renderOperator();
 }
 
@@ -2009,12 +2061,12 @@ function setMobileMenuOpen(open){const sidebar=$('#sidebar'),menu=$('#menuBtn');
 
 function syncOperatorMode(active){
   document.body.classList.toggle('operator-mode',active);document.body.classList.toggle('operator-entry-mode',active);
-  if(active){currentApproverId='';sessionStorage.removeItem(MANAGER_SESSION_KEY);if(!['operator','leave','delivery'].includes(currentView))switchView('operator')}
+  if(active){currentApproverId='';sessionStorage.removeItem(MANAGER_SESSION_KEY);if(!['operator','duty','leave','delivery'].includes(currentView))switchView('operator')}
 }
 
 function accessManagers(){return (state.approvers?.length?state.approvers:DEFAULT_APPROVERS).filter(user=>user.active!==false)}
 const DELETE_AREAS=['orders','requests','assets','maintenance','stock','deliveries','personnel','followUps','budget','scada'];
-const MANAGER_PAGES=['dashboard','asakai','scada','requests','orders','planned','assets','stock','delivery','budget','operator','manager','leave','technicians','analytics','reports'];
+const MANAGER_PAGES=['dashboard','asakai','scada','requests','orders','planned','assets','stock','delivery','budget','operator','duty','manager','leave','technicians','analytics','reports'];
 function currentManager(){return accessRole==='manager'?accessManagers().find(user=>user.id===currentApproverId):null}
 function isAdminManager(){return currentManager()?.isAdmin===true}
 function canTransferMachineCards(){
@@ -2029,9 +2081,9 @@ function syncMachineTransferControls(){
   $('#importLegacyLaborBtn')?.classList.toggle('hidden',!allowed);
   $('#sidebarSourcePanel')?.classList.toggle('hidden',!allowed)
 }
-function allowedManagerPages(user=currentManager()){if(!user)return[];if(user.isAdmin||!Array.isArray(user.visiblePages))return[...MANAGER_PAGES];return MANAGER_PAGES.filter(page=>user.visiblePages.includes(page)||(page==='planned'&&user.visiblePages.includes('maintenanceCards'))||(page==='leave'&&user.visiblePages.includes('manager'))||(page==='delivery'&&(user.visiblePages.includes('stock')||user.visiblePages.includes('manager'))))}
+function allowedManagerPages(user=currentManager()){if(!user)return[];if(user.isAdmin||!Array.isArray(user.visiblePages))return[...MANAGER_PAGES];return MANAGER_PAGES.filter(page=>user.visiblePages.includes(page)||(page==='planned'&&user.visiblePages.includes('maintenanceCards'))||(page==='leave'&&user.visiblePages.includes('manager'))||(page==='delivery'&&(user.visiblePages.includes('stock')||user.visiblePages.includes('manager')))||(page==='duty'&&(user.visiblePages.includes('operator')||user.visiblePages.includes('leave'))))}
 function firstAllowedManagerPage(){return allowedManagerPages()[0]||'noAccess'}
-function canViewPage(view){if(accessRole==='operator')return['operator','leave','delivery'].includes(view);if(accessRole!=='manager')return true;if(view==='access')return isAdminManager();return allowedManagerPages().includes(view)}
+function canViewPage(view){if(accessRole==='operator')return['operator','duty','leave','delivery'].includes(view);if(accessRole!=='manager')return true;if(view==='access')return isAdminManager();return allowedManagerPages().includes(view)}
 function syncPageAccess(){if(accessRole!=='manager')return;$$('.nav-item[data-view]').forEach(item=>item.classList.toggle('hidden',!canViewPage(item.dataset.view)));$('.top-actions .open-request-modal')?.classList.toggle('hidden',!canViewPage('requests'));$('.global-search')?.classList.toggle('hidden',!canViewPage('orders'));if(currentView==='noAccess'&&allowedManagerPages().length||currentView!=='noAccess'&&!canViewPage(currentView))switchView(firstAllowedManagerPage())}
 function canDelete(area){const user=currentManager();return !!user&&(user.isAdmin===true||user.deletePermissions?.[area]===true)}
 function requireDelete(area){if(canDelete(area))return true;toast('Bu işlem için Admin Yönetici tarafından verilmiş silme yetkisi gerekir.');return false}
@@ -2053,7 +2105,7 @@ function showFirstPasswordSetup(profile){
   accessRole='';selectedAccessRole=profile.manager_access?'manager':'operator';document.body.classList.remove('access-restoring');document.body.classList.add('access-locked');$('#accessRoleChoice').classList.add('hidden');$('#accessLoginForm').classList.add('hidden');$('#accessLoginForm').reset();const form=$('#firstPasswordForm');form.reset();$('#firstPasswordUserName').textContent=profile.full_name||profile.email||'Kullanıcı';$('#firstPasswordError').classList.add('hidden');form.classList.remove('hidden');setTimeout(()=>form.elements.currentPassword.focus(),30)
 }
 function unlockAccess(role,user){
-  accessRole=role;sessionStorage.setItem(ACCESS_ROLE_SESSION_KEY,role);document.body.classList.remove('access-locked','access-restoring');document.body.classList.toggle('manager-mode',role==='manager');updateSidebarSession(user,role);syncDeletePermissionClasses();renderFailureOptionCatalog();renderLeavePanels();renderDeliveries();
+  accessRole=role;sessionStorage.setItem(ACCESS_ROLE_SESSION_KEY,role);document.body.classList.remove('access-locked','access-restoring');document.body.classList.toggle('manager-mode',role==='manager');updateSidebarSession(user,role);syncDeletePermissionClasses();renderFailureOptionCatalog();renderLeavePanels();renderDutyRoster();renderDeliveries();
   if(role==='operator'){syncOperatorMode(true);switchView('operator');renderOperator();checkNewOperatorAssignments();const requestedOrder=accessParams.get('order');if(requestedOrder&&state.orders.some(order=>order.id===requestedOrder&&operatorCanSeeOrder(order,operatorTechId)))setTimeout(()=>showOrder(requestedOrder),80)}else{const requested=accessParams.get('view');syncOperatorMode(false);switchView(requested&&$(`#${requested}View`)&&canViewPage(requested)?requested:firstAllowedManagerPage());renderManager()}
   renderNotifications();
 }
@@ -2620,9 +2672,20 @@ $('#adminOperatorTechSelect').addEventListener('change',event=>{if(!adminOperato
 $('#operatorNotificationBtn').addEventListener('click',enableOperatorNotifications);
 $('#operatorPortalMenuBtn').addEventListener('click',openOperatorPortalMenu);
 $('#operatorPortalMenuClose').addEventListener('click',closeOperatorPortalMenu);
-$('#operatorPortalMenu').addEventListener('click',event=>{const viewButton=event.target.closest('[data-operator-portal-view]');if(viewButton){closeOperatorPortalMenu();switchView(viewButton.dataset.operatorPortalView);renderLeavePanels();renderDeliveries();return}if(event.target===event.currentTarget)closeOperatorPortalMenu()});
+$('#operatorPortalMenu').addEventListener('click',event=>{const viewButton=event.target.closest('[data-operator-portal-view]');if(viewButton){closeOperatorPortalMenu();switchView(viewButton.dataset.operatorPortalView);renderLeavePanels();renderDutyRoster();renderDeliveries();return}if(event.target===event.currentTarget)closeOperatorPortalMenu()});
 $('#operatorPortalMenu').addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();closeOperatorPortalMenu();$('#operatorPortalMenuBtn')?.focus()}});
 $('#operatorLeaveBackBtn').addEventListener('click',()=>switchView('operator'));
+$('#operatorDutyMenuBtn').addEventListener('click',openOperatorPortalMenu);
+$('#operatorDutyBackBtn').addEventListener('click',()=>switchView('operator'));
+$('#dutyPrevMonth').addEventListener('click',()=>{dutyRosterMonth=new Date(dutyRosterMonth.getFullYear(),dutyRosterMonth.getMonth()-1,1);renderDutyRoster()});
+$('#dutyNextMonth').addEventListener('click',()=>{dutyRosterMonth=new Date(dutyRosterMonth.getFullYear(),dutyRosterMonth.getMonth()+1,1);renderDutyRoster()});
+$('#dutyTodayMonth').addEventListener('click',()=>{const now=new Date();dutyRosterMonth=new Date(now.getFullYear(),now.getMonth(),1);renderDutyRoster()});
+$('#dutyRosterFilter').addEventListener('change',event=>{dutyRosterFilter=event.target.value;renderDutyRoster()});
+$('#dutyConfigForm').addEventListener('submit',saveDutyConfig);
+$('#dutyRosterList').addEventListener('click',event=>{const button=event.target.closest('[data-duty-override]');if(button)openDutyOverrideModal(button.dataset.dutyOverride,button.dataset.dutyRole)});
+$('#dutyOverrideForm').addEventListener('submit',saveDutyOverride);
+$$('.duty-override-close').forEach(button=>button.addEventListener('click',closeDutyOverrideModal));
+$('#dutyOverrideModal').addEventListener('click',event=>{if(event.target===event.currentTarget)closeDutyOverrideModal()});
 $('#operatorLeaveRequestBtn').addEventListener('click',()=>openLeaveRequestModal('operator'));
 $('#operatorLeaveHistoryBtn').addEventListener('click',()=>openLeaveHistory('operator'));
 $('#operatorInboxBtn').addEventListener('click',openOperatorInbox);
