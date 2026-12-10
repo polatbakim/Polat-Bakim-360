@@ -284,18 +284,18 @@
       </section>
 
       <section class="view" id="dutyView">
-        <div class="view-intro duty-intro"><div><span class="duty-eyebrow">GECE VE HAFTA SONU VARDİYASI</span><h2>Nöbet Planı</h2><p id="dutyViewDescription">Sabit nöbet ekiplerini, izin kaynaklı geçici vekilleri ve yaklaşan görevleri görüntüleyin.</p></div><div class="intro-actions"><button type="button" class="secondary-btn hidden" id="operatorDutyMenuBtn">☰ Menü</button><button type="button" class="secondary-btn hidden" id="operatorDutyBackBtn">← İşlerime Dön</button></div></div>
+        <div class="view-intro duty-intro"><div><span class="duty-eyebrow">GECE VE HAFTA SONU VARDİYASI</span><h2>Nöbet Planı</h2><p id="dutyViewDescription">Sabit nöbet eşleşmelerini, izin kaynaklı geçici vekilleri ve yaklaşan görevleri görüntüleyin.</p></div><div class="intro-actions"><button type="button" class="secondary-btn hidden" id="operatorDutyMenuBtn">☰ Menü</button><button type="button" class="secondary-btn hidden" id="operatorDutyBackBtn">← İşlerime Dön</button></div></div>
         <div class="duty-summary" id="dutySummary"></div>
         <section class="panel duty-config-panel" id="dutyConfigPanel">
-          <div class="panel-head"><div><span class="duty-panel-eyebrow">SABİT EŞLEŞMELER</span><h2>Asıl Nöbet Ekipleri</h2><p>Geçici vekiller yalnızca ilgili nöbette kullanılır; bu ekip eşleşmeleri değişmez.</p></div></div>
+          <div class="panel-head"><div><span class="duty-panel-eyebrow">SABİT EŞLEŞMELER</span><h2>Asıl Nöbet Eşleşmeleri</h2><p>Geçici vekiller yalnızca ilgili nöbette kullanılır; sabit eşleşmeler değişmez.</p></div></div>
           <form class="duty-config-form" id="dutyConfigForm">
-            <fieldset><legend>A Ekibi</legend><label>Mekanik personel<select name="pairAMechanical" required></select></label><label>Elektrik personeli<select name="pairAElectrical" required></select></label></fieldset>
-            <fieldset><legend>B Ekibi</legend><label>Mekanik personel<select name="pairBMechanical" required></select></label><label>Elektrik personeli<select name="pairBElectrical" required></select></label></fieldset>
-            <div class="duty-anchor-fields"><label>Referans nöbet tarihi<input type="date" name="anchorDate" required></label><label>Referans tarihteki ekip<select name="anchorPair" required><option value="A">A Ekibi</option><option value="B">B Ekibi</option></select></label><button type="submit" class="primary-btn">Ekip Planını Kaydet</button></div>
+            <fieldset aria-label="Sabit nöbet eşleşmesi"><label>Mekanik personel<select name="pairAMechanical" required></select></label><label>Elektrik personeli<select name="pairAElectrical" required></select></label></fieldset>
+            <fieldset aria-label="Sabit nöbet eşleşmesi"><label>Mekanik personel<select name="pairBMechanical" required></select></label><label>Elektrik personeli<select name="pairBElectrical" required></select></label></fieldset>
+            <div class="duty-anchor-fields"><label>Referans nöbet tarihi<input type="date" name="anchorDate" required></label><label>Referans tarihteki nöbetçiler<select name="anchorPair" required><option value="A"></option><option value="B"></option></select></label><button type="submit" class="primary-btn">Nöbet Planını Kaydet</button></div>
           </form>
         </section>
         <section class="panel duty-calendar-panel">
-          <div class="panel-head duty-calendar-head"><div><span class="duty-panel-eyebrow">AYLIK PLAN</span><h2 id="dutyMonthLabel">Nöbet Takvimi</h2><p>Hafta içi ekipler sırayla değişir; cuma ekibi cumartesi ve pazar nöbetini de sürdürür.</p></div><div class="duty-calendar-actions"><button type="button" class="secondary-btn" id="dutyPrevMonth" aria-label="Önceki ay">‹</button><button type="button" class="secondary-btn" id="dutyTodayMonth">Bu Ay</button><button type="button" class="secondary-btn" id="dutyNextMonth" aria-label="Sonraki ay">›</button><select id="dutyRosterFilter" aria-label="Nöbet planı filtresi"><option value="all">Tüm nöbetler</option><option value="mine">Benim nöbetlerim</option><option value="substitution">Vekilli nöbetler</option><option value="unresolved">Vekil bekleyenler</option></select></div></div>
+          <div class="panel-head duty-calendar-head"><div><span class="duty-panel-eyebrow">AYLIK PLAN</span><h2 id="dutyMonthLabel">Nöbet Takvimi</h2><p>Hafta içi nöbet sırası değişir; cuma günü görevli kişiler cumartesi ve pazar nöbetini de sürdürür.</p></div><div class="duty-calendar-actions"><button type="button" class="secondary-btn" id="dutyPrevMonth" aria-label="Önceki ay">‹</button><button type="button" class="secondary-btn" id="dutyTodayMonth">Bu Ay</button><button type="button" class="secondary-btn" id="dutyNextMonth" aria-label="Sonraki ay">›</button><select id="dutyRosterFilter" aria-label="Nöbet planı filtresi"><option value="all">Tüm nöbetler</option><option value="mine">Benim nöbetlerim</option><option value="substitution">Vekilli nöbetler</option><option value="unresolved">Vekil bekleyenler</option></select></div></div>
           <div class="duty-roster-list" id="dutyRosterList"></div>
         </section>
       </section>
@@ -823,7 +823,7 @@
   <div class="modal-backdrop hidden" id="dutyOverrideModal" role="dialog" aria-modal="true" aria-labelledby="dutyOverrideTitle">
     <form class="modal small-modal" id="dutyOverrideForm">
       <div class="modal-head"><div><span class="modal-eyebrow">GEÇİCİ NÖBET VEKİLİ</span><h2 id="dutyOverrideTitle">Nöbet Vekilini Düzenle</h2><p id="dutyOverrideDescription">İzinli personelin yerine yalnızca seçilen nöbet için geçici bir personel belirleyin.</p></div><button type="button" class="icon-btn duty-override-close" aria-label="Kapat">×</button></div>
-      <div class="form-section duty-override-body"><input type="hidden" name="date"><input type="hidden" name="role"><div class="duty-override-facts" id="dutyOverrideFacts"></div><label>Geçici vekil<select name="substituteTechnicianId"><option value="">Vekil atanmadı</option></select></label><label>Yönetici notu (isteğe bağlı)<textarea name="note" rows="3" placeholder="Değişiklik veya görevlendirme açıklaması"></textarea></label><p class="section-help">Bu seçim asıl ekip eşleşmesini değiştirmez. İzin sona erdiğinde sonraki nöbetler otomatik olarak asıl ekiple devam eder.</p></div>
+      <div class="form-section duty-override-body"><input type="hidden" name="date"><input type="hidden" name="role"><div class="duty-override-facts" id="dutyOverrideFacts"></div><label>Geçici vekil<select name="substituteTechnicianId"><option value="">Vekil atanmadı</option></select></label><label>Yönetici notu (isteğe bağlı)<textarea name="note" rows="3" placeholder="Değişiklik veya görevlendirme açıklaması"></textarea></label><p class="section-help">Bu seçim sabit nöbet eşleşmesini değiştirmez. İzin sona erdiğinde sonraki nöbetler otomatik olarak aynı kişilerle devam eder.</p></div>
       <div class="modal-actions"><button type="button" class="secondary-btn duty-override-close">Vazgeç</button><button type="submit" class="primary-btn">Geçici Vekili Kaydet</button></div>
     </form>
   </div>
@@ -833,7 +833,7 @@
 <script src="supabase-cloud.js?v=20261207-leave-sync-v69"></script>
   <script src="vendor/qrcode.min.js"></script>
   <script src="vendor/xlsx.full.min.js"></script>
-<script src="app.js?v=20261210-asakai-carryover-v77"></script>
+<script src="app.js?v=20261210-duty-names-v78"></script>
   <script src="machine-import.js?v=20260930-machine-import-v1"></script>
   <script src="legacy-labor-import.js?v=20261009-legacy-wait-v2"></script>
 </body>
