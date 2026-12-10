@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b8174">
   <link rel="icon" type="image/svg+xml" href="icons/polat-bakim.svg?v=20261001">
   <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="styles.css?v=20261210-duty-shift-v80">
+<link rel="stylesheet" href="styles.css?v=20261210-delivery-units-v81">
   <link rel="stylesheet" href="fault-catalog.css?v=20260929-time-save">
   <link rel="stylesheet" href="completion-time.css?v=20261002-mobile-correction">
   <link rel="stylesheet" href="avatar-alignment.css?v=20260929-avatar-center">
@@ -681,7 +681,10 @@
       <input type="hidden" name="deliveryId">
       <div class="form-section"><div class="form-grid">
         <label class="full">Malzeme tanımı<input name="materialName" required maxlength="160" placeholder="Örn. OMRON sensör"></label>
-        <label>Miktar / birim<input name="quantity" maxlength="80" placeholder="Örn. 2 adet"></label>
+        <div class="delivery-quantity-fields">
+          <label>Miktar<input name="quantityValue" type="number" min="0.001" step="0.001" inputmode="decimal" required placeholder="Örn. 2"></label>
+          <label>Birim<select name="unit" required><option value="">Birim seçin</option><option value="Adet">Adet</option><option value="Litre">Litre</option><option value="Teneke">Teneke</option><option value="Kutu">Kutu</option><option value="Metre">Metre</option><option value="Kg">Kg</option><option value="Paket">Paket</option><option value="Takım">Takım</option><option value="Kova">Kova</option><option value="Set">Set</option><option value="Rulo">Rulo</option><option value="Bidon">Bidon</option><option value="Palet">Palet</option><option value="Çuval">Çuval</option></select></label>
+        </div>
         <label>Teslim alacak operatör<select name="technicianId" required></select></label>
         <label class="full">Teslimatın beklendiği tarih<input name="requestDate" type="datetime-local" required><small>Malzemenin operatöre ulaşmasının beklendiği tarih ve saat.</small></label>
         <label class="full file-field">Giriş irsaliyesi veya belge görseli<input name="managerAttachment" type="file" accept="image/jpeg,image/png,image/webp"><small id="deliveryAttachmentHint">İsteğe bağlı. Fotoğraf sıkıştırılarak teslimat kaydında saklanır.</small></label>
@@ -833,7 +836,7 @@
 <script src="supabase-cloud.js?v=20261207-leave-sync-v69"></script>
   <script src="vendor/qrcode.min.js"></script>
   <script src="vendor/xlsx.full.min.js"></script>
-<script src="app.js?v=20261210-duty-shift-v80"></script>
+<script src="app.js?v=20261210-delivery-units-v81"></script>
   <script src="machine-import.js?v=20260930-machine-import-v1"></script>
   <script src="legacy-labor-import.js?v=20261009-legacy-wait-v2"></script>
 </body>
